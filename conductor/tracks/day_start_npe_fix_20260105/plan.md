@@ -2,10 +2,10 @@
 
 Fixing a `NullPointerException` in `ArmorBuffSystem.deactivateArmorBuffs` that occurs intermittently at day start.
 
-## Phase 1: Investigation & Test Reproduction
+## Phase 1: Investigation & Test Reproduction [checkpoint: 2602460]
 - [x] Task: Investigate `ArmorBuffSystem.java` and `NPCManager.java` to understand the data flow and tracking of buffed NPCs.
 - [x] Task: Create a reproduction unit test that simulates a null key or missing NPC in `ArmorBuffSystem`.
-- [ ] Task: Conductor - User Manual Verification 'Phase 1: Investigation & Test Reproduction' (Protocol in workflow.md)
+- [x] Task: Conductor - User Manual Verification 'Phase 1: Investigation & Test Reproduction' (Protocol in workflow.md)
 
 ## Phase 2: Implementation of Defensive Fixes
 - [ ] Task: Implement null checks in `NPCManager.getEntity` to handle null keys gracefully.
