@@ -131,6 +131,11 @@ public enum NPCClass {
     public static NPCClass fromString(String str) {
         if (str == null) return null;
 
+        // Alias support
+        if (str.equalsIgnoreCase("bastler")) {
+            return BLASTER;
+        }
+
         try {
             return valueOf(str.toUpperCase());
         } catch (IllegalArgumentException e) {

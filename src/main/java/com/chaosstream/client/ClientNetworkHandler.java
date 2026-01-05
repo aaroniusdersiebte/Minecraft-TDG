@@ -3,7 +3,6 @@ package com.chaosstream.client;
 import com.chaosstream.client.hud.ChaosListOverlay;
 import com.chaosstream.client.hud.FollowerModeIndicator;
 import com.chaosstream.client.hud.NPCDetailData;
-import com.chaosstream.client.hud.ResourceFlowOverlay;
 import com.chaosstream.client.hud.ViewerEventOverlay;
 import com.chaosstream.network.EconomyDataPacket;
 import com.chaosstream.network.ChaosDataPacket;
@@ -15,6 +14,8 @@ import com.chaosstream.network.VillageDataPacket;
 import com.chaosstream.network.FollowNPCPacket;
 import com.chaosstream.network.ResourceFlowDataPacket;
 import com.chaosstream.network.RequestResourceFlowPacket;
+import com.chaosstream.network.RequestEconomyDataPacket;
+import com.chaosstream.network.RequestNPCDetailPacket;
 import com.chaosstream.network.ViewerEventPacket;
 import com.chaosstream.network.SurpriseAnimationPacket;
 import com.chaosstream.client.hud.SurpriseWheelOverlay;
@@ -105,14 +106,17 @@ public class ClientNetworkHandler {
             }
         );
 
-        // Resource-Flow-Daten Receiver (für F1 Overlay)
+        // Resource-Flow-Daten Receiver (für Village Terminal)
         ClientPlayNetworking.registerGlobalReceiver(
             ResourceFlowDataPacket.ID,
             (client, handler, buf, responseSender) -> {
                 ResourceFlowDataPacket packet = ResourceFlowDataPacket.read(buf);
 
                 client.execute(() -> {
-                    ResourceFlowOverlay.getInstance().updateData(packet);
+                    // VillageTerminalScreen updaten
+                    if (client.currentScreen instanceof VillageTerminalScreen screen) {
+                        screen.updateResourceFlowData(packet);
+                    }
                     LOGGER.debug("Resource-Flow-Daten aktualisiert ({} Ressourcen, {} Engpässe)",
                         packet.resources.size(), packet.bottlenecks.size());
                 });
@@ -170,36 +174,26 @@ public class ClientNetworkHandler {
      * Aktualisiert GUI mit Economy-Daten
      */
     private static void updateGuiWithEconomyData(MinecraftClient client, EconomyDataPacket packet) {
-        if (client.currentScreen instanceof ChaosCommandScreen) {
-            ChaosCommandScreen screen = (ChaosCommandScreen) client.currentScreen;
+        if (client.currentScreen instanceof VillageTerminalScreen screen) {
             screen.updateEconomyData(packet);
-            LOGGER.debug("Economy-Daten im GUI aktualisiert (Resources: {}, Workers: {})",
+            LOGGER.debug("Economy-Daten im VillageTerminal aktualisiert (Resources: {}, Workers: {})",
                 packet.resources.size(), packet.workers.size());
         }
     }
 
     /**
-     * Aktualisiert GUI mit Chaos-Daten
+     * Aktualisiert GUI mit Chaos-Daten (nicht mehr benötigt - behalten für eventuelle zukünftige Nutzung)
      */
     private static void updateGuiWithChaosData(MinecraftClient client, ChaosDataPacket packet) {
-        if (client.currentScreen instanceof ChaosCommandScreen) {
-            ChaosCommandScreen screen = (ChaosCommandScreen) client.currentScreen;
-            screen.updateChaosData(packet);
-            LOGGER.debug("Chaos-Daten im GUI aktualisiert (Chaos: {}, Wave: {})",
-                packet.chaosLevel, packet.wavePhase);
-        }
+        LOGGER.debug("Chaos-Daten empfangen (Chaos: {}, Wave: {})", packet.chaosLevel, packet.wavePhase);
     }
 
     /**
-     * Aktualisiert GUI mit Village-Daten
+     * Aktualisiert GUI mit Village-Daten (nicht mehr benötigt - behalten für eventuelle zukünftige Nutzung)
      */
     private static void updateGuiWithVillageData(MinecraftClient client, VillageDataPacket packet) {
-        if (client.currentScreen instanceof ChaosCommandScreen) {
-            ChaosCommandScreen screen = (ChaosCommandScreen) client.currentScreen;
-            screen.updateVillageData(packet);
-            LOGGER.debug("Village-Daten im GUI aktualisiert (Core HP: {}/{}, Towers: {})",
-                packet.coreHP, packet.coreMaxHP, packet.towers.size());
-        }
+        LOGGER.debug("Village-Daten empfangen (Core HP: {}/{}, Towers: {})",
+            packet.coreHP, packet.coreMaxHP, packet.towers.size());
     }
 
     /**
@@ -216,7 +210,7 @@ public class ClientNetworkHandler {
     }
 
     /**
-     * Fordert Resource-Flow-Daten vom Server an (für F1 Overlay)
+     * Fordert Resource-Flow-Daten vom Server an
      */
     public static void requestResourceFlowData() {
         RequestResourceFlowPacket packet = new RequestResourceFlowPacket();
@@ -224,6 +218,28 @@ public class ClientNetworkHandler {
         packet.write(buf);
         ClientPlayNetworking.send(RequestResourceFlowPacket.ID, buf);
         LOGGER.debug("Resource-Flow-Daten angefordert");
+    }
+
+    /**
+     * Fordert Economy-Daten vom Server an (für NPC-Liste)
+     */
+    public static void requestEconomyData() {
+        RequestEconomyDataPacket packet = new RequestEconomyDataPacket();
+        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        packet.write(buf);
+        ClientPlayNetworking.send(RequestEconomyDataPacket.ID, buf);
+        LOGGER.debug("Economy-Daten angefordert");
+    }
+
+    /**
+     * Fordert NPC-Detail-Daten vom Server an (öffnet NPCDetailScreen)
+     */
+    public static void requestNPCDetail(UUID workerUUID) {
+        RequestNPCDetailPacket packet = new RequestNPCDetailPacket(workerUUID);
+        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        packet.write(buf);
+        ClientPlayNetworking.send(RequestNPCDetailPacket.ID, buf);
+        LOGGER.debug("NPC-Detail angefordert für {}", workerUUID);
     }
 
     /**

@@ -105,6 +105,20 @@ public class NetworkHandler {
                 }
         );
 
+        // Handler für NPC-Detail-Request aus VillageTerminalScreen NPC-Liste
+        ServerPlayNetworking.registerGlobalReceiver(
+                RequestNPCDetailPacket.ID,
+                (server, player, handler, buf, responseSender) -> {
+                    RequestNPCDetailPacket packet = RequestNPCDetailPacket.read(buf);
+                    server.execute(() -> {
+                        WorkerNPC worker = NPCManager.getInstance().getWorkerByUUID(packet.workerUUID);
+                        if (worker != null) {
+                            sendOpenNPCScreenPacket(player, worker);
+                        }
+                    });
+                }
+        );
+
         LOGGER.info("Server-Side Networking initialisiert!");
     }
 
@@ -177,6 +191,7 @@ public class NetworkHandler {
                     worker.getXPForNextLevel(),
                     currentHP, maxHP,
                     worker.getKills(),
+                    worker.getDamageDealt(),
                     worker.isFollowing(),
                     worker.getFollowerOf(),
                     stats

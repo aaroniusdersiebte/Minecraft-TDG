@@ -32,21 +32,25 @@ public class NPCListEntry extends AlwaysSelectedEntryListWidget.Entry<NPCListEnt
     private static final int BUTTON_WIDTH = 60;
     private static final int BUTTON_HEIGHT = 16;
 
-    // Farben (Modern/Clean)
-    private static final int BG_COLOR = 0xF0222222;
-    private static final int BG_HOVER_COLOR = 0xF02A2A2A;
-    private static final int BORDER_COLOR = 0xFF2A2A2A;
-    private static final int TEXT_COLOR = 0xFFFFFFFF;
-    private static final int TEXT_SECONDARY = 0xFFAAAAAA;
-    private static final int ACCENT_COLOR = 0xFF4A90D9;
+    // Terminal-Style Colors (angepasst an VillageTerminalScreen)
+    private static final int BG_COLOR = 0xFF0A0A15;
+    private static final int BG_HOVER_COLOR = 0xFF151525;
+    private static final int BORDER_COLOR = 0xFF3A2A5A;
+    private static final int TEXT_COLOR = 0xFF00FF00;       // Terminal-Grün
+    private static final int TEXT_SECONDARY = 0xFF008800;   // Gedimmtes Grün
+    private static final int TEXT_CYAN = 0xFF00DDDD;        // Cyan
+    private static final int LABEL_COLOR = 0xFFAAAAAA;      // Grau
 
     // HP-Farben
-    private static final int HP_HIGH = 0xFF00CC00;
+    private static final int HP_HIGH = 0xFF00FF00;
     private static final int HP_MED = 0xFFFFAA00;
-    private static final int HP_LOW = 0xFFFF0000;
+    private static final int HP_LOW = 0xFFFF5555;
 
-    // XP-Farbe
-    private static final int XP_COLOR = 0xFF4A90D9;
+    // XP-Farbe (Cyan)
+    private static final int XP_COLOR = 0xFF00DDDD;
+
+    // Bar-Hintergrund
+    private static final int BAR_BG_COLOR = 0xFF1A1A2A;
 
     // Button
     private ButtonWidget followButton;
@@ -225,10 +229,15 @@ public class NPCListEntry extends AlwaysSelectedEntryListWidget.Entry<NPCListEnt
         int entryWidth = parentList.getRowWidth();
         int buttonX = entryX + entryWidth - BUTTON_WIDTH - PADDING - 5;
 
-        // Y-Position berechnen (Entry-Position in Liste)
-        // Das wird über die Liste gehandhabt
+        // Button-Klick: Follow/Unfollow
         if (mouseX >= buttonX && mouseX <= buttonX + BUTTON_WIDTH) {
             onButtonClick();
+            return true;
+        }
+
+        // Klick auf Zeile (nicht auf Button): Öffne NPC-Detail-Screen
+        if (workerData.workerUUID != null) {
+            ClientNetworkHandler.requestNPCDetail(workerData.workerUUID);
             return true;
         }
 

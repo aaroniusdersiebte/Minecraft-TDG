@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.chaosstream.TargetingUtilsTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-01-05T18:56:38" hostname="DESKTOP-SS4AOA7" time="0.012">
+<testsuite name="com.chaosstream.TargetingUtilsTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-01-05T22:41:10" hostname="DESKTOP-SS4AOA7" time="0.028">
   <properties/>
-  <testcase name="testIsVerticalDistanceValid_OutsideLimitUp()" classname="com.chaosstream.TargetingUtilsTest" time="0.001"/>
-  <testcase name="testIsVerticalDistanceValid_SlightlyInside()" classname="com.chaosstream.TargetingUtilsTest" time="0.002"/>
+  <testcase name="testIsVerticalDistanceValid_OutsideLimitUp()" classname="com.chaosstream.TargetingUtilsTest" time="0.003"/>
+  <testcase name="testIsVerticalDistanceValid_SlightlyInside()" classname="com.chaosstream.TargetingUtilsTest" time="0.001"/>
   <testcase name="testIsVerticalDistanceValid_OutsideLimitDown()" classname="com.chaosstream.TargetingUtilsTest" time="0.0"/>
-  <testcase name="testIsVerticalDistanceValid_Stairs()" classname="com.chaosstream.TargetingUtilsTest" time="0.001"/>
-  <testcase name="testIsVerticalDistanceValid_SameLevel()" classname="com.chaosstream.TargetingUtilsTest" time="0.0"/>
+  <testcase name="testIsVerticalDistanceValid_Stairs()" classname="com.chaosstream.TargetingUtilsTest" time="0.002"/>
+  <testcase name="testIsVerticalDistanceValid_SameLevel()" classname="com.chaosstream.TargetingUtilsTest" time="0.002"/>
   <testcase name="testIsVerticalDistanceValid_WithinLimitDown()" classname="com.chaosstream.TargetingUtilsTest" time="0.001"/>
-  <testcase name="testIsVerticalDistanceValid_SlightlyOutside()" classname="com.chaosstream.TargetingUtilsTest" time="0.0"/>
-  <testcase name="testIsVerticalDistanceValid_WithinLimitUp()" classname="com.chaosstream.TargetingUtilsTest" time="0.0"/>
+  <testcase name="testIsVerticalDistanceValid_SlightlyOutside()" classname="com.chaosstream.TargetingUtilsTest" time="0.001"/>
+  <testcase name="testIsVerticalDistanceValid_WithinLimitUp()" classname="com.chaosstream.TargetingUtilsTest" time="0.001"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

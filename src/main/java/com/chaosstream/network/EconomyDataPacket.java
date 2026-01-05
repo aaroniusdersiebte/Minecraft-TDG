@@ -39,6 +39,7 @@ public class EconomyDataPacket {
         public int currentHP;
         public int maxHP;
         public int kills;
+        public int damageDealt;
         public boolean isFollowing;
         public UUID followingPlayerUUID; // UUID des Spielers dem gefolgt wird (null wenn frei)
         public Map<NPCStat, Integer> stats; // Stats für Tooltip
@@ -56,6 +57,7 @@ public class EconomyDataPacket {
             this.currentHP = 20;
             this.maxHP = 20;
             this.kills = 0;
+            this.damageDealt = 0;
             this.isFollowing = false;
             this.followingPlayerUUID = null;
             this.stats = new EnumMap<>(NPCStat.class);
@@ -64,7 +66,7 @@ public class EconomyDataPacket {
         // Vollständiger Konstruktor
         public WorkerData(String name, String jobClass, String workplace, String status,
                           UUID workerUUID, int level, int xp, int xpForNextLevel,
-                          int currentHP, int maxHP, int kills, boolean isFollowing,
+                          int currentHP, int maxHP, int kills, int damageDealt, boolean isFollowing,
                           UUID followingPlayerUUID, Map<NPCStat, Integer> stats) {
             this.name = name;
             this.jobClass = jobClass;
@@ -77,6 +79,7 @@ public class EconomyDataPacket {
             this.currentHP = currentHP;
             this.maxHP = maxHP;
             this.kills = kills;
+            this.damageDealt = damageDealt;
             this.isFollowing = isFollowing;
             this.followingPlayerUUID = followingPlayerUUID;
             this.stats = stats != null ? stats : new EnumMap<>(NPCStat.class);
@@ -138,6 +141,7 @@ public class EconomyDataPacket {
             buf.writeVarInt(worker.currentHP);
             buf.writeVarInt(worker.maxHP);
             buf.writeVarInt(worker.kills);
+            buf.writeVarInt(worker.damageDealt);
             buf.writeBoolean(worker.isFollowing);
             buf.writeBoolean(worker.followingPlayerUUID != null);
             if (worker.followingPlayerUUID != null) {
@@ -189,6 +193,7 @@ public class EconomyDataPacket {
             int currentHP = buf.readVarInt();
             int maxHP = buf.readVarInt();
             int kills = buf.readVarInt();
+            int damageDealt = buf.readVarInt();
             boolean isFollowing = buf.readBoolean();
             UUID followingPlayerUUID = buf.readBoolean() ? buf.readUuid() : null;
 
@@ -203,7 +208,7 @@ public class EconomyDataPacket {
 
             workers.add(new WorkerData(name, jobClass, workplace, status,
                 workerUUID, level, xp, xpForNextLevel, currentHP, maxHP,
-                kills, isFollowing, followingPlayerUUID, stats));
+                kills, damageDealt, isFollowing, followingPlayerUUID, stats));
         }
         return workers;
     }
