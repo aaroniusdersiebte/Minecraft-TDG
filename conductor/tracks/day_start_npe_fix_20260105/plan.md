@@ -7,11 +7,11 @@ Fixing a `NullPointerException` in `ArmorBuffSystem.deactivateArmorBuffs` that o
 - [x] Task: Create a reproduction unit test that simulates a null key or missing NPC in `ArmorBuffSystem`.
 - [x] Task: Conductor - User Manual Verification 'Phase 1: Investigation & Test Reproduction' (Protocol in workflow.md)
 
-## Phase 2: Implementation of Defensive Fixes
+## Phase 2: Implementation of Defensive Fixes [checkpoint: 4d3ffaa]
 - [x] Task: Implement null checks in `NPCManager.getEntity` to handle null keys gracefully.
 - [x] Task: Implement safety checks in `ArmorBuffSystem.deactivateArmorBuffs` to skip processing if an NPC cannot be resolved.
 - [x] Task: Verify fixes using the reproduction test created in Phase 1.
-- [ ] Task: Conductor - User Manual Verification 'Phase 2: Implementation of Defensive Fixes' (Protocol in workflow.md)
+- [x] Task: Conductor - User Manual Verification 'Phase 2: Implementation of Defensive Fixes' (Protocol in workflow.md)
 
 ## Phase 3: Synchronization & Cleanup
 - [~] Task: Implement logic to automatically remove NPCs from `ArmorBuffSystem` when they die or are removed from `NPCManager`.
