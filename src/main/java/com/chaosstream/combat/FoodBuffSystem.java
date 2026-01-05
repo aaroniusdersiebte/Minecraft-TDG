@@ -44,6 +44,9 @@ public class FoodBuffSystem {
             if (worker.getState() != WorkerNPC.WorkerState.ACTIVE) continue;
             if (availableFood <= 0) break;
 
+            // Überspringe NPCs die bereits einen Buff haben
+            if (worker.hasFoodBuff()) continue;
+
             CustomWorkerEntity entity = npcManager.getEntity(worker.getEntityUUID());
             if (entity == null || !entity.isAlive()) continue;
 

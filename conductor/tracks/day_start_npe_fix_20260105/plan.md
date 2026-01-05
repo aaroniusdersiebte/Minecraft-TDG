@@ -14,7 +14,7 @@ Fixing a `NullPointerException` in `ArmorBuffSystem.deactivateArmorBuffs` that o
 - [x] Task: Conductor - User Manual Verification 'Phase 2: Implementation of Defensive Fixes' (Protocol in workflow.md)
 
 ## Phase 3: Synchronization & Cleanup
-- [~] Task: Implement logic to automatically remove NPCs from `ArmorBuffSystem` when they die or are removed from `NPCManager`.
-- [ ] Task: Add unit tests to verify that cleanup logic works correctly and prevents stale references.
-- [ ] Task: Run full test suite (`./gradlew test`) to ensure no regressions.
-- [ ] Task: Conductor - User Manual Verification 'Phase 3: Synchronization & Cleanup' (Protocol in workflow.md)
+- [x] Task: Implement logic to automatically remove NPCs from `ArmorBuffSystem` when they die or are removed from `NPCManager`.
+- [x] Task: Add unit tests to verify that cleanup logic works correctly and prevents stale references.
+- [x] Task: Run full test suite (`./gradlew test`) to ensure no regressions.
+- [x] Task: Conductor - User Manual Verification 'Phase 3: Synchronization & Cleanup' (Protocol in workflow.md)

@@ -34,4 +34,28 @@ public class ArmorBuffSystemTest {
             verify(worker).setArmorBuff(false);
         }
     }
+
+    @Test
+    public void testResetTransientBuffs() {
+        WorkerNPC worker = mock(WorkerNPC.class);
+        
+        // We need to use doCallRealMethod if we want to test the actual logic
+        doCallRealMethod().when(worker).resetTransientBuffs();
+        doCallRealMethod().when(worker).setArmorBuff(anyBoolean());
+        doCallRealMethod().when(worker).hasArmorBuff();
+        doCallRealMethod().when(worker).setFoodBuff(anyBoolean());
+        doCallRealMethod().when(worker).hasFoodBuff();
+        doCallRealMethod().when(worker).setAlchemistBuff(anyBoolean());
+        doCallRealMethod().when(worker).hasAlchemistBuff();
+
+        worker.setArmorBuff(true);
+        worker.setFoodBuff(true);
+        worker.setAlchemistBuff(true);
+        
+        worker.resetTransientBuffs();
+        
+        org.junit.jupiter.api.Assertions.assertFalse(worker.hasArmorBuff());
+        org.junit.jupiter.api.Assertions.assertFalse(worker.hasFoodBuff());
+        org.junit.jupiter.api.Assertions.assertFalse(worker.hasAlchemistBuff());
+    }
 }

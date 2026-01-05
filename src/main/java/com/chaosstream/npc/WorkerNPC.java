@@ -304,6 +304,17 @@ public class WorkerNPC {
         this.hasPushBoost = hasBoost;
     }
 
+    /**
+     * Resettet alle temporären Buffs (z.B. bei Tod oder Deaktivierung)
+     */
+    public void resetTransientBuffs() {
+        this.hasFoodBuff = false;
+        this.hasArmorBuff = false;
+        this.hasAlchemistBuff = false;
+        this.hasPushBoost = false;
+        this.inCombat = false;
+    }
+
     // === XP & Level-System ===
 
     /**

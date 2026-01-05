@@ -49,7 +49,7 @@ public class AlchemistBuffSystem {
             // Setze Flag für alle Worker (solange Tränke reichten)
             int appliedCount = 0;
             for (WorkerNPC worker : NPCManager.getInstance().getAllWorkers()) {
-                if (worker.getState() == WorkerNPC.WorkerState.ACTIVE && appliedCount < consumed) {
+                if (worker.getState() == WorkerNPC.WorkerState.ACTIVE && !worker.hasAlchemistBuff() && appliedCount < consumed) {
                     worker.setAlchemistBuff(true);
                     appliedCount++;
                 }

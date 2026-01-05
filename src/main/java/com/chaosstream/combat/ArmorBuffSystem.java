@@ -46,6 +46,9 @@ public class ArmorBuffSystem {
             if (worker.getState() != WorkerNPC.WorkerState.ACTIVE) continue;
             if (availableArmor <= 0) break;
 
+            // Überspringe NPCs die bereits einen Buff haben
+            if (worker.hasArmorBuff()) continue;
+
             // Überspringe Follower (die haben eigenen goldenen Glow)
             if (worker.isFollowing()) continue;
 

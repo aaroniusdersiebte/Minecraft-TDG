@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.chaosstream.ChaosManagerScalingTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-01-05T18:56:37" hostname="DESKTOP-SS4AOA7" time="0.475">
+  <properties/>
+  <testcase name="testSpawnMultiplierScaling()" classname="com.chaosstream.ChaosManagerScalingTest" time="0.475"/>
+  <system-out><![CDATA[[19:56:38] [Test worker/INFO]: Chaos data loaded - Level: 200, Total: 0
+[19:56:38] [Test worker/INFO]: Chaos data saved
+[19:56:38] [Test worker/INFO]: Nightly chaos set to: 25 (Total accumulated: 0)
+[19:56:38] [Test worker/INFO]: Chaos data saved
+[19:56:38] [Test worker/INFO]: Chaos level manually set to: 0
+[19:56:38] [Test worker/INFO]: Chaos data saved
+[19:56:38] [Test worker/INFO]: Chaos level manually set to: 50
+[19:56:38] [Test worker/INFO]: Chaos data saved
+[19:56:38] [Test worker/INFO]: Chaos level manually set to: 100
+[19:56:38] [Test worker/INFO]: Chaos data saved
+[19:56:38] [Test worker/INFO]: Chaos level manually set to: 200
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

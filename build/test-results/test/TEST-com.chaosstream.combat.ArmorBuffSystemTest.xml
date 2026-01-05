@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.chaosstream.combat.ArmorBuffSystemTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-01-05T18:54:04" hostname="DESKTOP-SS4AOA7" time="2.215">
+<testsuite name="com.chaosstream.combat.ArmorBuffSystemTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-01-05T18:56:38" hostname="DESKTOP-SS4AOA7" time="1.59">
   <properties/>
-  <testcase name="testDeactivateArmorBuffsWithNullEntity()" classname="com.chaosstream.combat.ArmorBuffSystemTest" time="2.215"/>
+  <testcase name="testDeactivateArmorBuffsWithNullEntity()" classname="com.chaosstream.combat.ArmorBuffSystemTest" time="1.562"/>
+  <testcase name="testResetTransientBuffs()" classname="com.chaosstream.combat.ArmorBuffSystemTest" time="0.018"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[WARNING: A Java agent has been loaded dynamically (/home/aaorn/.gradle/caches/modules-2/files-2.1/net.bytebuddy/byte-buddy-agent/1.14.4/3bf5ac1104554908cc623e40e58a00be37c35f36/byte-buddy-agent-1.14.4.jar)
 WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning

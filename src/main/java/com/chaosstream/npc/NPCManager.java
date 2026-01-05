@@ -377,6 +377,7 @@ public class NPCManager {
             }
 
             worker.setState(WorkerNPC.WorkerState.DEAD);
+            worker.resetTransientBuffs();
 
             // Entferne Entity-Mapping
             UUID entityUUID = worker.getEntityUUID();
@@ -891,6 +892,7 @@ public class NPCManager {
 
         // Setze State auf PENDING_REVIVAL (wartet auf Wiederbelebung)
         worker.setState(WorkerNPC.WorkerState.PENDING_REVIVAL);
+        worker.resetTransientBuffs();
 
         // Entferne NUR Entity-Mapping (Worker bleibt in workers Map!)
         entities.remove(entityUUID);
