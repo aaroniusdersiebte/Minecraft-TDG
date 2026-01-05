@@ -1,0 +1,14 @@
+{
+  "mappings": {
+    "com/chaosstream/mixin/DoorPathfindingMixin": {
+      "getNodeType(Lnet/minecraft/world/BlockView;IIILnet/minecraft/entity/mob/MobEntity;)Lnet/minecraft/entity/ai/pathing/PathNodeType;": "Lnet/minecraft/class_14;method_25(Lnet/minecraft/class_1922;IIILnet/minecraft/class_1308;)Lnet/minecraft/class_7;"
+    }
+  },
+  "data": {
+    "named:intermediary": {
+      "com/chaosstream/mixin/DoorPathfindingMixin": {
+        "getNodeType(Lnet/minecraft/world/BlockView;IIILnet/minecraft/entity/mob/MobEntity;)Lnet/minecraft/entity/ai/pathing/PathNodeType;": "Lnet/minecraft/class_14;method_25(Lnet/minecraft/class_1922;IIILnet/minecraft/class_1308;)Lnet/minecraft/class_7;"
+      }
+    }
+  }
+}

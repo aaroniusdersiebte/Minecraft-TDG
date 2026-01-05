@@ -1,0 +1,96 @@
+[23:24:47] [Server thread/INFO]: Server started - Starting file watcher...
+[23:24:47] [Server thread/INFO]: Found 1 existing command file(s) - checking age...
+[23:24:47] [Server thread/INFO]: Deleted old command file: test_stone_miner.json (älter als 5 Minuten)
+[23:24:47] [Server thread/INFO]: Finished processing existing command files: 0 verarbeitet, 1 alte gelöscht
+[23:24:47] [Server thread/INFO]: File watcher started, monitoring: C:\Streaming\Code\minecraft server\chaos-commands
+[23:24:47] [Server thread/INFO]: Cleanup: Entferne verwaiste Worker-Entities...
+[23:24:47] [ChaosStream-FileWatcher/INFO]: Watching for command files in: C:\Streaming\Code\minecraft server\chaos-commands (CREATE + MODIFY events)
+[23:24:47] [Server thread/INFO]: Cleanup abgeschlossen: 0 verwaiste Worker entfernt
+[23:24:47] [Server thread/INFO]: Server-Start: Cleanup von BossBars und Follower-Zuweisungen...
+[23:24:47] [Server thread/INFO]: removeAllBossBars: 3 BossBars entfernt
+[23:24:47] [Server thread/INFO]: Server-Start Cleanup abgeschlossen
+[23:24:47] [Server thread/INFO]: [Spawn Animations] Sending global config to world ...
+[23:24:47] [Server thread/INFO]: Loading Xaero's Minimap - Stage 2/2 (Server)
+[23:24:47] [Server thread/INFO]: CustomWorkerEntity geladen: §7[Stein-Sammler] §fTestViewer1 (UUID: dbd4fc4f-3ac9-4181-af71-4b3f4add53ed) - Versuche Re-Link...
+[23:24:47] [Server thread/INFO]: ✓ Re-Link erfolgreich für Worker: TestViewer1
+[23:24:47] [Server thread/INFO]: CustomWorkerEntity geladen: §f[Eisen-Sammler] §fTestViewer2 (UUID: 23ee157a-4128-41a2-a1b5-b558948502e5) - Versuche Re-Link...
+[23:24:47] [Server thread/INFO]: ✓ Re-Link erfolgreich für Worker: TestViewer2
+[23:25:08] [User Authenticator #1/INFO]: UUID of player Aaronius_ is db8b00a1-c15f-45c7-b7ed-ab7b3ace573c
+[23:25:08] [Server thread/INFO]: Aaronius_[/127.0.0.1:57788] logged in with entity id 222 at (32.01269285539588, 67.0, 45.27263382061142)
+[23:25:08] [Server thread/INFO]: Aaronius_ joined the game
+[23:26:12] [Server thread/INFO]: Unknown or incomplete command, see below for error
+[23:26:12] [Server thread/INFO]: npcs wurden �ber nacht nicht entfernt und der /chaos clearnpcs ist nicht mehr verf�gbar<--[HERE]
+[23:26:16] [Server thread/INFO]: Weise Worker TestViewer2 Spieler Aaronius_ als Follower zu
+[23:26:16] [Server thread/INFO]: applyFollowerAI: Clearing existing goals for literal{§f[Eisen-Sammler] §fTestViewer2}[style={}]
+[23:26:16] [Server thread/INFO]: applyFollowerAI: Adding FollowerCombatGoal (P1)
+[23:26:16] [Server thread/INFO]: applyFollowerAI: Adding FollowPlayerGoal (P2)
+[23:26:16] [Server thread/INFO]: applyFollowerAI: Adding PassiveRegenGoal (P10)
+[23:26:16] [Server thread/INFO]: Follower-AI angewandt für literal{§f[Eisen-Sammler] §fTestViewer2}[style={}] - 3 Goals aktiv
+[23:26:16] [Server thread/INFO]: Worker TestViewer2 ist jetzt Follower von Aaronius_
+[23:26:16] [Server thread/INFO]: Follower zugewiesen via GUI: TestViewer2 → Aaronius_
+[23:26:25] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:26:25] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:26:28] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:26:28] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:26:29] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:26:29] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:26:31] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:26:31] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:26:32] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:26:32] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:26:34] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:26:34] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:26:35] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:26:35] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:26:37] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:26:37] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:26:38] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:26:38] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:26:40] [Server thread/INFO]: Follower-Modus umgeschaltet zu: DEFENSIVE
+[23:26:40] [Server thread/INFO]: applyFollowerAI: Clearing existing goals for literal{§f[Eisen-Sammler] §fTestViewer2}[style={}]
+[23:26:40] [Server thread/INFO]: applyFollowerAI: Adding FollowerCombatGoal (P1)
+[23:26:40] [Server thread/INFO]: applyFollowerAI: Adding FollowPlayerGoal (P2)
+[23:26:40] [Server thread/INFO]: applyFollowerAI: Adding PassiveRegenGoal (P10)
+[23:26:40] [Server thread/INFO]: Follower-AI angewandt für literal{§f[Eisen-Sammler] §fTestViewer2}[style={}] - 3 Goals aktiv
+[23:26:40] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:26:40] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:26:41] [Server thread/INFO]: Follower-Modus umgeschaltet zu: AGGRESSIVE
+[23:26:41] [Server thread/INFO]: applyFollowerAI: Clearing existing goals for literal{§f[Eisen-Sammler] §fTestViewer2}[style={}]
+[23:26:41] [Server thread/INFO]: applyFollowerAI: Adding FollowerCombatGoal (P1)
+[23:26:41] [Server thread/INFO]: applyFollowerAI: Adding FollowPlayerGoal (P2)
+[23:26:41] [Server thread/INFO]: applyFollowerAI: Adding PassiveRegenGoal (P10)
+[23:26:41] [Server thread/INFO]: Follower-AI angewandt für literal{§f[Eisen-Sammler] §fTestViewer2}[style={}] - 3 Goals aktiv
+[23:26:42] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:26:42] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:26:43] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:26:43] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:26:45] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:26:45] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:26:47] [Server thread/INFO]: Generiere Ressourcen...
+[23:26:47] [Server thread/INFO]: Pending Level-Ups geladen: 0 aktiv, 0 verfallen
+[23:26:47] [Server thread/INFO]: Worker TestViewer1 ist jetzt Level 2 (Überschuss-XP: 0)
+[23:26:47] [Server thread/INFO]: Level-Up für TestViewer1 (Level 2) - warte auf Choice (Timeout: 5 Min)
+[23:26:47] [Server thread/INFO]: Ressourcen generiert: 10 Stein, 0 Eisen, 0 Gold, 0 Nahrung
+[23:26:57] [Server thread/INFO]: Unknown or incomplete command, see below for error
+[23:26:57] [Server thread/INFO]: trotz dem ganzen log wurde kein einziges mal angegriffen<--[HERE]
+[23:27:07] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:27:07] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:27:08] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[23:27:08] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[23:27:11] [Server thread/INFO]: Village core damaged! HP: 64/100
+[23:27:23] [Server thread/INFO]: Village core damaged! HP: 62/100
+[23:28:04] [Server thread/INFO]: Unknown or incomplete command, see below for error
+[23:28:04] [Server thread/INFO]: villager weiterhin freezt wenn sein gegner im core verschwindet, es sind gerade noch zombies da aber sie sind alle friedlich zueinander<--[HERE]
+[23:28:07] [Netty Server IO #1/INFO]: Player disconnected: Aaronius_ - Performing Full Cleanup...
+[23:28:07] [Netty Server IO #1/INFO]: Spieler db8b00a1-c15f-45c7-b7ed-ab7b3ace573c disconnected - entlasse 1 Follower
+[23:28:07] [Netty Server IO #1/INFO]: Entlasse Follower TestViewer2 (Transfer Ressourcen: false)
+[23:28:07] [Netty Server IO #1/INFO]: Teleport zu Workplace für TestViewer2 (noch nicht implementiert)
+[23:28:07] [Netty Server IO #1/INFO]: Entferne BossBar für TestViewer2 (Spieler: 1)
+[23:28:07] [Netty Server IO #1/INFO]: BossBar erfolgreich entfernt
+[23:28:07] [Netty Server IO #1/INFO]: Tag-AI angewandt für TestViewer2
+[23:28:07] [Netty Server IO #1/INFO]: Follower TestViewer2 entlassen
+[23:28:07] [Netty Server IO #1/INFO]: removeAllBossBars: 1 BossBars entfernt
+[23:28:07] [Netty Server IO #1/INFO]: Führe 'despawnAllWorkers' aus - Entferne alle NPCs...
+[23:28:07] [Netty Server IO #1/INFO]: despawnAllWorkers abgeschlossen: 2 Entities entfernt
+[23:28:07] [Server thread/INFO]: Aaronius_ lost connection: Disconnected
+[23:28:07] [Server thread/INFO]: Aaronius_ left the game

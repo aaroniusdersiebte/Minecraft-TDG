@@ -1,0 +1,322 @@
+
+  using System;
+  using System.IO;
+  using System.Collections.Generic;
+  using Newtonsoft.Json;
+  using Newtonsoft.Json.Linq;
+
+  public class CPHInline
+  {
+      // === KONFIGURATION ===
+      private static readonly string MINECRAFT_PATH = @"C:\Users\DEIN_USER\minecraft"; // ANPASSEN!
+      private static readonly string COMMANDS_DIR = Path.Combine(MINECRAFT_PATH, "chaos-commands");
+      private static readonly string NPCS_FILE = Path.Combine(MINECRAFT_PATH, "npcs.json");
+      private static readonly string CLASS_CHANGES_FILE = Path.Combine(MINECRAFT_PATH, "class-changes.json");
+
+      // Cooldown: 1x pro In-Game-Tag (20 Minuten real) - KANN ANGEPASST WERDEN
+      private static readonly long CLASS_CHANGE_COOLDOWN_MS = 20 * 60 * 1000; // 20 Minuten
+
+      // Klassen-Mapping (Deutsche Aliases → Interner Name)
+      private static readonly Dictionary<string, string> CLASS_ALIASES = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+      {
+          // Sammler
+          { "stein", "stone_miner" },
+          { "steinsammler", "stone_miner" },
+          { "stone", "stone_miner" },
+          { "stone_miner", "stone_miner" },
+
+          { "eisen", "iron_miner" },
+          { "eisensammler", "iron_miner" },
+          { "iron", "iron_miner" },
+          { "iron_miner", "iron_miner" },
+
+          { "gold", "gold_miner" },
+          { "goldsammler", "gold_miner" },
+          { "gold_miner", "gold_miner" },
+
+          { "bauer", "farmer" },
+          { "farmer", "farmer" },
+
+          { "pilz", "mushroom_collector" },
+          { "pilzsammler", "mushroom_collector" },
+          { "mushroom", "mushroom_collector" },
+          { "mushroom_collector", "mushroom_collector" },
+
+          { "holz", "wood_collector" },
+          { "holzsammler", "wood_collector" },
+          { "wood", "wood_collector" },
+          { "wood_collector", "wood_collector" },
+
+          // Verarbeiter
+          { "koch", "cook" },
+          { "cook", "cook" },
+
+          { "schmied", "blacksmith" },
+          { "blacksmith", "blacksmith" },
+
+          { "alchemist", "alchemist" },
+          { "alchi", "alchemist" },
+
+          { "bastler", "blaster" },
+          { "blaster", "blaster" },
+
+          // Supporter
+          { "heiler", "healer" },
+          { "healer", "healer" },
+          { "doc", "healer" },
+
+          { "baumeister", "builder" },
+          { "builder", "builder" }
+      };
+
+      public bool Execute()
+      {
+          // Hole Argumente von Streamerbot
+          string viewerName = args["userName"].ToString().ToLower();
+          string rawInput = args["rawInput"].ToString().Trim().ToLower();
+
+          // Parse Klasse aus Input (z.B. "!mc koch" → "koch")
+          string classInput = rawInput;
+          if (string.IsNullOrEmpty(classInput))
+          {
+              SendChatMessage($"@{viewerName} Bitte gib eine Klasse an! Beispiel: !mc koch");
+              ShowAvailableClasses(viewerName);
+              return true;
+          }
+
+          // Validiere Klasse
+          if (!CLASS_ALIASES.TryGetValue(classInput, out string npcClass))
+          {
+              SendChatMessage($"@{viewerName} Unbekannte Klasse: {classInput}");
+              ShowAvailableClasses(viewerName);
+              return true;
+          }
+
+          // Lade NPC-Daten
+          var npcData = LoadNPCData(viewerName);
+
+          // === FALL 1: Viewer ist TOT ===
+          if (npcData.State == "DEAD")
+          {
+              SendChatMessage($"@{viewerName} ☠️ Dein NPC ist gestorben! Du kannst diesen Stream nicht mehr mitmachen. Bis zum nächsten Mal!");
+              return true;
+          }
+
+          // === FALL 2: Viewer existiert NICHT oder ist INACTIVE → SPAWN ===
+          if (!npcData.Exists || npcData.State == "INACTIVE")
+          {
+              // Spawn neuen NPC
+              SpawnWorker(viewerName, npcClass);
+              string displayClass = GetDisplayName(npcClass);
+              SendChatMessage($"@{viewerName} 🎮 Willkommen! Dein NPC wurde als {displayClass} gespawnt!");
+              return true;
+          }
+
+          // === FALL 3: Viewer ist AKTIV → KLASSEN-WECHSEL ===
+          if (npcData.State == "ACTIVE" || npcData.State == "PENDING_REVIVAL")
+          {
+              // Prüfe ob gleiche Klasse
+              if (npcData.CurrentClass.Equals(npcClass, StringComparison.OrdinalIgnoreCase))
+              {
+                  string displayClass = GetDisplayName(npcClass);
+                  SendChatMessage($"@{viewerName} Du bist bereits ein {displayClass}!");
+                  return true;
+              }
+
+              // Prüfe Cooldown
+              var cooldownInfo = CheckClassChangeCooldown(viewerName);
+              if (!cooldownInfo.CanChange)
+              {
+                  int minutesLeft = (int)Math.Ceiling(cooldownInfo.RemainingMs / 60000.0);
+                  SendChatMessage($"@{viewerName} ⏳ Du kannst erst in {minutesLeft} Minuten wieder die Klasse wechseln! (1x pro In-Game-Tag)");
+                  return true;
+              }
+
+              // Führe Klassen-Wechsel durch
+              ChangeClass(viewerName, npcClass);
+              string oldClass = GetDisplayName(npcData.CurrentClass);
+              string newClass = GetDisplayName(npcClass);
+              SendChatMessage($"@{viewerName} 🔄 Klasse gewechselt: {oldClass} → {newClass}!");
+              return true;
+          }
+
+          // Fallback (sollte nicht passieren)
+          SendChatMessage($"@{viewerName} ❌ Unbekannter Fehler. Bitte kontaktiere den Streamer.");
+          return true;
+      }
+
+      // === HILFS-METHODEN ===
+
+      private NPCInfo LoadNPCData(string viewerName)
+      {
+          var info = new NPCInfo { Exists = false, State = "NONE", CurrentClass = "" };
+
+          try
+          {
+              if (!File.Exists(NPCS_FILE))
+                  return info;
+
+              string json = File.ReadAllText(NPCS_FILE);
+              var root = JObject.Parse(json);
+              var npcs = root["npcs"] as JArray;
+
+              if (npcs == null)
+                  return info;
+
+              foreach (var npc in npcs)
+              {
+                  string name = npc["viewer_name"]?.ToString() ?? "";
+                  if (name.Equals(viewerName, StringComparison.OrdinalIgnoreCase))
+                  {
+                      info.Exists = true;
+                      info.State = npc["state"]?.ToString() ?? "INACTIVE";
+                      info.CurrentClass = npc["class"]?.ToString() ?? "";
+                      return info;
+                  }
+              }
+          }
+          catch (Exception ex)
+          {
+              CPH.LogError($"Fehler beim Laden der NPC-Daten: {ex.Message}");
+          }
+
+          return info;
+      }
+
+      private CooldownInfo CheckClassChangeCooldown(string viewerName)
+      {
+          var info = new CooldownInfo { CanChange = true, RemainingMs = 0 };
+
+          try
+          {
+              if (!File.Exists(CLASS_CHANGES_FILE))
+                  return info;
+
+              string json = File.ReadAllText(CLASS_CHANGES_FILE);
+              var root = JObject.Parse(json);
+              var cooldowns = root["cooldowns"] as JObject;
+
+              if (cooldowns == null)
+                  return info;
+
+              foreach (var prop in cooldowns.Properties())
+              {
+                  if (prop.Name.Equals(viewerName, StringComparison.OrdinalIgnoreCase))
+                  {
+                      long cooldownEnd = prop.Value.ToObject<long>();
+                      long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+                      if (now < cooldownEnd)
+                      {
+                          info.CanChange = false;
+                          info.RemainingMs = cooldownEnd - now;
+                      }
+                      return info;
+                  }
+              }
+          }
+          catch (Exception ex)
+          {
+              CPH.LogError($"Fehler beim Prüfen des Cooldowns: {ex.Message}");
+          }
+
+          return info;
+      }
+
+      private void SpawnWorker(string viewerName, string npcClass)
+      {
+          var command = new
+          {
+              command = "spawn_worker",
+              viewer_name = viewerName,
+              @class = npcClass,
+              player = "Aaorn" // Dein Minecraft-Name hier anpassen!
+          };
+
+          WriteCommand(command);
+      }
+
+      private void ChangeClass(string viewerName, string newClass)
+      {
+          var command = new
+          {
+              command = "change_class",
+              viewer_name = viewerName,
+              new_class = newClass
+          };
+
+          WriteCommand(command);
+      }
+
+      private void WriteCommand(object command)
+      {
+          try
+          {
+              // Stelle sicher dass das Verzeichnis existiert
+              Directory.CreateDirectory(COMMANDS_DIR);
+
+              // Generiere eindeutigen Dateinamen
+              string filename = $"cmd_{DateTime.Now.Ticks}.json";
+              string filepath = Path.Combine(COMMANDS_DIR, filename);
+
+              // Schreibe JSON
+              string json = JsonConvert.SerializeObject(command, Formatting.Indented);
+              File.WriteAllText(filepath, json);
+
+              CPH.LogInfo($"Command geschrieben: {filepath}");
+          }
+          catch (Exception ex)
+          {
+              CPH.LogError($"Fehler beim Schreiben des Commands: {ex.Message}");
+          }
+      }
+
+      private void SendChatMessage(string message)
+      {
+          CPH.SendMessage(message);
+      }
+
+      private void ShowAvailableClasses(string viewerName)
+      {
+          string classes = "Sammler: stein, eisen, gold, bauer, pilz, holz | " +
+                          "Verarbeiter: koch, schmied, alchemist, bastler | " +
+                          "Supporter: heiler, baumeister";
+          SendChatMessage($"Verfügbare Klassen: {classes}");
+      }
+
+      private string GetDisplayName(string npcClass)
+      {
+          var displayNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+          {
+              { "stone_miner", "Stein-Sammler" },
+              { "iron_miner", "Eisen-Sammler" },
+              { "gold_miner", "Gold-Sammler" },
+              { "farmer", "Bauer" },
+              { "mushroom_collector", "Pilz-Sammler" },
+              { "wood_collector", "Holz-Sammler" },
+              { "cook", "Koch" },
+              { "blacksmith", "Schmied" },
+              { "alchemist", "Alchemist" },
+              { "blaster", "Bastler" },
+              { "healer", "Heiler" },
+              { "builder", "Baumeister" }
+          };
+
+          return displayNames.TryGetValue(npcClass, out string name) ? name : npcClass;
+      }
+
+      // === HILFS-KLASSEN ===
+
+      private class NPCInfo
+      {
+          public bool Exists { get; set; }
+          public string State { get; set; }
+          public string CurrentClass { get; set; }
+      }
+
+      private class CooldownInfo
+      {
+          public bool CanChange { get; set; }
+          public long RemainingMs { get; set; }
+      }
+  }

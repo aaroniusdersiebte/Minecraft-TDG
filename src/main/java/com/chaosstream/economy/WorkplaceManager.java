@@ -1,0 +1,102 @@
+package com.chaosstream.economy;
+
+import com.chaosstream.npc.NPCClass;
+import com.google.gson.*;
+import net.minecraft.util.math.BlockPos;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Singleton Manager für Arbeitsplatz-Verwaltung
+ * Jede NPC-Klasse hat genau 1 Arbeitsplatz (geteilt von allen NPCs dieser Klasse)
+ */
+public class WorkplaceManager {
+    private static final Logger LOGGER = LoggerFactory.getLogger("WorkplaceManager");
+    private static WorkplaceManager instance;
+    private static final String DATA_FILE = "workplaces.json";
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    private final Map<NPCClass, BlockPos> workplaces = new ConcurrentHashMap<>();
+
+    private WorkplaceManager() {
+        loadWorkplaces();
+    }
+
+    public static WorkplaceManager getInstance() {
+        if (instance == null) {
+            instance = new WorkplaceManager();
+        }
+        return instance;
+    }
+
+    public void setWorkplace(NPCClass npcClass, BlockPos pos) {
+        workplaces.put(npcClass, pos);
+        saveWorkplaces();
+        LOGGER.info("Arbeitsplatz gesetzt: {} bei {}", npcClass.getDisplayName(), pos);
+    }
+
+    public BlockPos getWorkplace(NPCClass npcClass) {
+        return workplaces.get(npcClass);
+    }
+
+    public boolean hasWorkplace(NPCClass npcClass) {
+        return workplaces.containsKey(npcClass);
+    }
+
+    public void saveWorkplaces() {
+        try {
+            JsonObject root = new JsonObject();
+            JsonObject workplacesObj = new JsonObject();
+
+            for (Map.Entry<NPCClass, BlockPos> entry : workplaces.entrySet()) {
+                JsonObject posJson = new JsonObject();
+                posJson.addProperty("x", entry.getValue().getX());
+                posJson.addProperty("y", entry.getValue().getY());
+                posJson.addProperty("z", entry.getValue().getZ());
+                workplacesObj.add(entry.getKey().name().toLowerCase(), posJson);
+            }
+
+            root.add("workplaces", workplacesObj);
+
+            try (FileWriter writer = new FileWriter(DATA_FILE)) {
+                GSON.toJson(root, writer);
+            }
+        } catch (Exception e) {
+            LOGGER.error("Fehler beim Speichern der Arbeitsplätze", e);
+        }
+    }
+
+    private void loadWorkplaces() {
+        File file = new File(DATA_FILE);
+        if (!file.exists()) {
+            LOGGER.info("Keine workplaces.json gefunden");
+            return;
+        }
+
+        try (FileReader reader = new FileReader(file)) {
+            JsonObject root = GSON.fromJson(reader, JsonObject.class);
+            JsonObject workplacesObj = root.getAsJsonObject("workplaces");
+
+            for (NPCClass npcClass : NPCClass.values()) {
+                String key = npcClass.name().toLowerCase();
+                if (workplacesObj.has(key)) {
+                    JsonObject posJson = workplacesObj.getAsJsonObject(key);
+                    BlockPos pos = new BlockPos(
+                        posJson.get("x").getAsInt(),
+                        posJson.get("y").getAsInt(),
+                        posJson.get("z").getAsInt()
+                    );
+                    workplaces.put(npcClass, pos);
+                }
+            }
+
+            LOGGER.info("Arbeitsplätze geladen: {}", workplaces.size());
+        } catch (Exception e) {
+            LOGGER.error("Fehler beim Laden der Arbeitsplätze", e);
+        }
+    }
+}

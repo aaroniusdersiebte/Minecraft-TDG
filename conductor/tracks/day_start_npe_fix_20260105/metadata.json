@@ -1,0 +1,8 @@
+{
+  "track_id": "day_start_npe_fix_20260105",
+  "type": "bug",
+  "status": "new",
+  "created_at": "2026-01-05T19:50:00Z",
+  "updated_at": "2026-01-05T19:50:00Z",
+  "description": "Fix intermittent NullPointerException in ArmorBuffSystem at day start when deactivating buffs."
+}

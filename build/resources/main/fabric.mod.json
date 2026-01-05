@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "chaosstream",
+  "version": "1.0.0",
+  "name": "Chaos Stream Mod",
+  "description": "A streaming mod with chaos meter and viewer interaction",
+  "authors": [
+    "ChaosStreamer"
+  ],
+  "contact": {},
+  "license": "MIT",
+  "icon": "assets/chaosstream/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.chaosstream.ChaosMod"
+    ],
+    "client": [
+      "com.chaosstream.client.ChaosClient"
+    ]
+  },
+  "mixins": [
+    "chaosstream.mixins.json"
+  ],
+  "accessWidener": "chaosstream.accesswidener",
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": "1.20.1",
+    "java": ">=17",
+    "fabric-api": "*"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "track_id": "vertical_targeting_fix_20260105",
+  "type": "bug",
+  "status": "new",
+  "created_at": "2026-01-05T10:00:00Z",
+  "updated_at": "2026-01-05T10:00:00Z",
+  "description": "NPCs detect monsters in caves underground too often; restrict vertical targeting radius."
+}

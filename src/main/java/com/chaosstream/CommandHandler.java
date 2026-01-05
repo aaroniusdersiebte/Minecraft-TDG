@@ -1,0 +1,842 @@
+package com.chaosstream;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+
+import net.minecraft.command.CommandRegistryAccess;
+import net.minecraft.entity.EntityType;
+import net.minecraft.server.command.CommandManager;
+import net.minecraft.server.command.ServerCommandSource;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.Heightmap;
+
+public class CommandHandler {
+
+    public static void register(CommandDispatcher<ServerCommandSource> dispatcher,
+                                CommandRegistryAccess registryAccess,
+                                CommandManager.RegistrationEnvironment environment) {
+
+        // /chaos add <amount>
+        dispatcher.register(CommandManager.literal("chaos")
+            .then(CommandManager.literal("add")
+                .then(CommandManager.argument("amount", IntegerArgumentType.integer(1, 1000))
+                    .executes(CommandHandler::addChaos)))
+            .then(CommandManager.literal("set")
+                .then(CommandManager.argument("amount", IntegerArgumentType.integer(0, 1000))
+                    .executes(CommandHandler::setChaos)))
+            .then(CommandManager.literal("reset")
+                .executes(CommandHandler::resetChaos))
+            .then(CommandManager.literal("level")
+                .executes(CommandHandler::getChaosLevel))
+            .then(CommandManager.literal("wave")
+                .executes(CommandHandler::forceWave))
+            .then(CommandManager.literal("spawnsapper")
+                .executes(CommandHandler::spawnSapper))
+            .then(CommandManager.literal("night")
+                .executes(CommandHandler::setNight))
+            .then(CommandManager.literal("setvillage")
+                .executes(CommandHandler::setVillage))
+            .then(CommandManager.literal("setwall")
+                .executes(context -> setWallBlueprint(context, 30))
+                .then(CommandManager.argument("radius", IntegerArgumentType.integer(5, 128))
+                    .executes(context -> setWallBlueprint(context,
+                        IntegerArgumentType.getInteger(context, "radius")))))
+            .then(CommandManager.literal("resetvillage")
+                .executes(CommandHandler::resetVillage))
+            .then(CommandManager.literal("corehp")
+                .executes(CommandHandler::getCoreHP))
+            .then(CommandManager.literal("cleanbars")
+                .executes(CommandHandler::cleanBossBars))
+            .then(CommandManager.literal("givetower")
+                .then(CommandManager.argument("type", StringArgumentType.word())
+                    .executes(CommandHandler::giveTower)))
+            .then(CommandManager.literal("removetower")
+                .executes(CommandHandler::removeTower))
+            .then(CommandManager.literal("listtowers")
+                .executes(CommandHandler::listTowers))
+            .then(CommandManager.literal("cleartowers")
+                .executes(CommandHandler::clearTowers))
+            .then(CommandManager.literal("leaderboard")
+                .executes(context -> showLeaderboard(context, "damage"))
+                .then(CommandManager.argument("type", StringArgumentType.word())
+                    .executes(context -> showLeaderboard(context,
+                        StringArgumentType.getString(context, "type")))))
+            .then(CommandManager.literal("scoreboard")
+                .executes(CommandHandler::toggleScoreboard))
+            .then(CommandManager.literal("setworkplace")
+                .then(CommandManager.argument("class", StringArgumentType.word())
+                    .executes(CommandHandler::setWorkplace)))
+            .then(CommandManager.literal("setup_workplaces")
+                .executes(CommandHandler::setupWorkplaces))
+            .then(CommandManager.literal("reset-economy")
+                .executes(CommandHandler::resetEconomy))
+            .then(CommandManager.literal("clearnpcs")
+                .executes(CommandHandler::clearAllNPCs))
+            .then(CommandManager.literal("assign_follower")
+                .then(CommandManager.argument("viewer_name", StringArgumentType.string())
+                    .executes(CommandHandler::assignFollower)))
+            .then(CommandManager.literal("unassign_follower")
+                .then(CommandManager.argument("viewer_name", StringArgumentType.string())
+                    .executes(CommandHandler::unassignFollower)))
+            .then(CommandManager.literal("follower_inventory")
+                .then(CommandManager.argument("viewer_name", StringArgumentType.string())
+                    .executes(CommandHandler::followerInventory)))
+        );
+    }
+
+    private static int addChaos(CommandContext<ServerCommandSource> context) {
+        int amount = IntegerArgumentType.getInteger(context, "amount");
+        ChaosManager chaosManager = ChaosMod.getChaosManager();
+        chaosManager.addChaos(amount);
+
+        context.getSource().sendFeedback(
+            () -> Text.literal("§aAdded " + amount + " chaos. Current level: §e" + chaosManager.getChaosLevel()),
+            true
+        );
+
+        return 1;
+    }
+
+    private static int setChaos(CommandContext<ServerCommandSource> context) {
+        int amount = IntegerArgumentType.getInteger(context, "amount");
+        ChaosManager chaosManager = ChaosMod.getChaosManager();
+
+        // Reset first, then add
+        chaosManager.reset();
+        if (amount > 0) {
+            chaosManager.addChaos(amount);
+        }
+
+        context.getSource().sendFeedback(
+            () -> Text.literal("§aChaos level set to: §e" + amount),
+            true
+        );
+
+        return 1;
+    }
+
+    private static int resetChaos(CommandContext<ServerCommandSource> context) {
+        ChaosManager chaosManager = ChaosMod.getChaosManager();
+        chaosManager.reset();
+
+        context.getSource().sendFeedback(
+            () -> Text.literal("§aChaos level reset to 0"),
+            true
+        );
+
+        return 1;
+    }
+
+    private static int getChaosLevel(CommandContext<ServerCommandSource> context) {
+        ChaosManager chaosManager = ChaosMod.getChaosManager();
+        int level = chaosManager.getChaosLevel();
+        int total = chaosManager.getTotalChaos();
+        double multiplier = chaosManager.getSpawnMultiplier();
+
+        context.getSource().sendFeedback(
+            () -> Text.literal("§e=== Chaos Stats ===\n" +
+                "§aCurrent Level: §e" + level + "\n" +
+                "§aTotal Accumulated: §e" + total + "\n" +
+                "§aSpawn Multiplier: §e" + String.format("%.2f", multiplier) + "x"),
+            false
+        );
+
+        return 1;
+    }
+
+    private static int forceWave(CommandContext<ServerCommandSource> context) {
+        try {
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+            ChaosManager chaosManager = ChaosMod.getChaosManager();
+            SpawnHandler spawnHandler = ChaosMod.getSpawnHandler();
+
+            int chaosLevel = chaosManager.getChaosLevel();
+            if (chaosLevel <= 0) {
+                context.getSource().sendError(
+                    Text.literal("§cChaos level is 0! Use '/chaos add <amount>' first.")
+                );
+                return 0;
+            }
+
+            spawnHandler.getWaveManager().forceStartWave(
+                player.getServerWorld(),
+                player,
+                chaosLevel
+            );
+
+            context.getSource().sendFeedback(
+                () -> Text.literal("§c§lForcing wave spawn with chaos level: §e" + chaosLevel),
+                true
+            );
+
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error forcing wave", e);
+            return 0;
+        }
+    }
+
+    private static int setNight(CommandContext<ServerCommandSource> context) {
+        try {
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+
+            // Set time to 13000 (night start)
+            player.getServerWorld().setTimeOfDay(13000);
+
+            context.getSource().sendFeedback(
+                () -> Text.literal("§aTime set to night (13000). Chaos waves will begin!"),
+                true
+            );
+
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int spawnSapper(CommandContext<ServerCommandSource> context) {
+        try {
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+            var world = player.getServerWorld();
+
+            BlockPos basePos = player.getBlockPos().add(3, 0, 3);
+            int y = world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, basePos.getX(), basePos.getZ());
+            BlockPos spawnPos = new BlockPos(basePos.getX(), y, basePos.getZ());
+
+            SpawnUtils.spawnMob(world, EntityType.CREEPER, spawnPos);
+
+            context.getSource().sendFeedback(
+                () -> Text.literal("§a[TD] Sapper-Creeper gespawnt bei " + spawnPos.toShortString()),
+                true
+            );
+
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error spawning sapper", e);
+            return 0;
+        }
+    }
+
+    private static int setVillage(CommandContext<ServerCommandSource> context) {
+        try {
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+            VillageManager villageManager = ChaosMod.getVillageManager();
+
+            // Set village core at player's current position
+            villageManager.setVillageCore(player.getBlockPos());
+
+            context.getSource().sendFeedback(
+                () -> Text.literal("§a§lVillage core set at: §e" + player.getBlockPos().toShortString() +
+                    "\n§aCore HP: §e" + villageManager.getCoreHP() + "/" + villageManager.getMaxCoreHP()),
+                true
+            );
+
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error setting village", e);
+            return 0;
+        }
+    }
+
+    private static int resetVillage(CommandContext<ServerCommandSource> context) {
+        VillageManager villageManager = ChaosMod.getVillageManager();
+        villageManager.resetVillage();
+
+        context.getSource().sendFeedback(
+            () -> Text.literal("§aVillage reset! Use '/chaos setvillage' to create a new village core."),
+            true
+        );
+
+        return 1;
+    }
+
+    private static int setWallBlueprint(CommandContext<ServerCommandSource> context, int radius) {
+        try {
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+            VillageManager villageManager = ChaosMod.getVillageManager();
+            var world = player.getServerWorld();
+
+            BlockPos center = villageManager.hasVillageCore()
+                ? villageManager.getVillageCorePos()
+                : player.getBlockPos();
+
+            WallBlueprintManager.getInstance().setBlueprintFromWorld(world, center, radius);
+
+            context.getSource().sendFeedback(
+                () -> Text.literal("§a[TD] Wall-Blueprint gespeichert (Radius " + radius + ", Center "
+                    + center.toShortString() + ")"),
+                true
+            );
+
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error saving wall blueprint", e);
+            return 0;
+        }
+    }
+
+    private static int getCoreHP(CommandContext<ServerCommandSource> context) {
+        VillageManager villageManager = ChaosMod.getVillageManager();
+
+        if (!villageManager.hasVillageCore()) {
+            context.getSource().sendError(
+                Text.literal("§cNo village core set! Use '/chaos setvillage' to create one.")
+            );
+            return 0;
+        }
+
+        int hp = villageManager.getCoreHP();
+        int maxHP = villageManager.getMaxCoreHP();
+        boolean gameOver = villageManager.isGameOver();
+
+        String status = gameOver ? "§c§lDESTROYED" : "§a§lOK";
+
+        context.getSource().sendFeedback(
+            () -> Text.literal("§e=== Village Core Status ===\n" +
+                "§aLocation: §e" + villageManager.getVillageCorePos().toShortString() + "\n" +
+                "§aCore HP: §e" + hp + "/" + maxHP + "\n" +
+                "§aStatus: " + status),
+            false
+        );
+
+        return 1;
+    }
+
+    private static int cleanBossBars(CommandContext<ServerCommandSource> context) {
+        try {
+            // Remove all custom boss bars with chaosstream namespace
+            var server = context.getSource().getServer();
+            var manager = server.getBossBarManager();
+
+            // Remove core HP bar
+            var coreId = new net.minecraft.util.Identifier("chaosstream", "core_hp");
+            var coreBar = manager.get(coreId);
+            if (coreBar != null) {
+                manager.remove(coreBar);
+            }
+
+            context.getSource().sendFeedback(
+                () -> net.minecraft.text.Text.literal("§aAll Chaos Stream boss bars removed! They will be recreated automatically."),
+                true
+            );
+
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(net.minecraft.text.Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error cleaning boss bars", e);
+            return 0;
+        }
+    }
+
+    private static int giveTower(CommandContext<ServerCommandSource> context) {
+        try {
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+            String typeStr = StringArgumentType.getString(context, "type");
+
+            // Parse tower type
+            TowerType type = TowerType.fromString(typeStr);
+            if (type == null) {
+                context.getSource().sendError(
+                    Text.literal("§cInvalid tower type! Valid types: archer, cannon")
+                );
+                return 0;
+            }
+
+            // Create and give tower item
+            var towerItem = TowerItemHelper.createTowerItem(type);
+            player.giveItemStack(towerItem);
+
+            context.getSource().sendFeedback(
+                () -> Text.literal("§a[TD] Given " + type.getDisplayName() + " Kit!")
+                    .append("\n§eCost: §f" + TowerItemHelper.getCostDescription(type))
+                    .append("\n§eRight-click on ground to place!"),
+                true
+            );
+
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error giving tower", e);
+            return 0;
+        }
+    }
+
+    private static int removeTower(CommandContext<ServerCommandSource> context) {
+        try {
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+            TowerManager towerManager = ChaosMod.getTowerManager();
+
+            var pos = player.getBlockPos();
+
+            // Check in 3x3 area around player
+            boolean removed = false;
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    var checkPos = pos.add(x, 0, z);
+                    if (towerManager.removeTower(checkPos)) {
+                        // Remove blocks
+                        var world = player.getServerWorld();
+                        for (int y = 0; y <= 3; y++) {
+                            world.removeBlock(checkPos.up(y), false);
+                        }
+
+                        context.getSource().sendFeedback(
+                            () -> Text.literal("§a[TD] Tower removed at: " + checkPos.toShortString()),
+                            true
+                        );
+                        removed = true;
+                        break;
+                    }
+                }
+                if (removed) break;
+            }
+
+            if (!removed) {
+                context.getSource().sendError(
+                    Text.literal("§c[TD] No tower found nearby! Stand next to a tower.")
+                );
+                return 0;
+            }
+
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error removing tower", e);
+            return 0;
+        }
+    }
+
+    private static int listTowers(CommandContext<ServerCommandSource> context) {
+        TowerManager towerManager = ChaosMod.getTowerManager();
+        var towers = towerManager.getAllTowers();
+
+        if (towers.isEmpty()) {
+            context.getSource().sendFeedback(
+                () -> Text.literal("§e[TD] No towers placed yet!"),
+                false
+            );
+            return 1;
+        }
+
+        StringBuilder message = new StringBuilder("§e=== Tower Defense - Towers ===\n");
+        message.append("§aTotal Towers: §e").append(towers.size()).append("\n\n");
+
+        int archerCount = 0;
+        int cannonCount = 0;
+
+        for (Tower tower : towers) {
+            if (tower.getType() == TowerType.ARCHER) archerCount++;
+            else if (tower.getType() == TowerType.CANNON) cannonCount++;
+        }
+
+        message.append("§aArcher Towers: §e").append(archerCount).append("\n");
+        message.append("§aCannon Towers: §e").append(cannonCount).append("\n\n");
+
+        message.append("§7Use /chaos removetower to remove a tower");
+
+        String finalMessage = message.toString();
+        context.getSource().sendFeedback(
+            () -> Text.literal(finalMessage),
+            false
+        );
+
+        return 1;
+    }
+
+    private static int clearTowers(CommandContext<ServerCommandSource> context) {
+        try {
+            TowerManager towerManager = ChaosMod.getTowerManager();
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+
+            var towers = towerManager.getAllTowers();
+            int count = towers.size();
+
+            // Remove tower blocks from world
+            var world = player.getServerWorld();
+            for (Tower tower : towers) {
+                var pos = tower.getPosition();
+                for (int y = 0; y <= 3; y++) {
+                    world.removeBlock(pos.up(y), false);
+                }
+            }
+
+            // Clear all towers
+            towerManager.clearAllTowers();
+
+            context.getSource().sendFeedback(
+                () -> Text.literal("§a[TD] All towers cleared! (Removed " + count + " towers)"),
+                true
+            );
+
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error clearing towers", e);
+            return 0;
+        }
+    }
+
+    private static int showLeaderboard(CommandContext<ServerCommandSource> context, String typeStr) {
+        try {
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+            StatsManager statsManager = ChaosMod.getStatsManager();
+
+            // Parse type
+            StatsManager.LeaderboardType type = StatsManager.LeaderboardType.fromString(typeStr);
+
+            // Zeige Top 10
+            statsManager.showLeaderboard(player, type, 10);
+
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error showing leaderboard", e);
+            return 0;
+        }
+    }
+
+    private static int toggleScoreboard(CommandContext<ServerCommandSource> context) {
+        try {
+            ScoreboardManager scoreboardManager = ChaosMod.getScoreboardManager();
+            var server = context.getSource().getServer();
+
+            boolean enabled = scoreboardManager.toggle(server);
+
+            String status = enabled ? "§aaktiviert" : "§cdeaktiviert";
+            context.getSource().sendFeedback(
+                () -> Text.literal("§6Live-Scoreboard " + status + "!"),
+                true
+            );
+
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error toggling scoreboard", e);
+            return 0;
+        }
+    }
+
+    // ===== ECONOMY SYSTEM COMMANDS =====
+
+    /**
+     * Setzt Arbeitsplatz für NPC-Klasse
+     * Usage: /chaos setworkplace <klasse>
+     */
+    private static int setWorkplace(CommandContext<ServerCommandSource> context) {
+        try {
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+            String className = StringArgumentType.getString(context, "class");
+
+            // Parse NPC-Klasse
+            com.chaosstream.npc.NPCClass npcClass = com.chaosstream.npc.NPCClass.fromString(className);
+
+            if (npcClass == null) {
+                context.getSource().sendError(
+                    Text.literal("§c✗ Ungültige Klasse! Gültige Klassen: stone_miner, iron_miner, gold_miner, farmer, cook, blacksmith, alchemist, healer, builder")
+                );
+                return 0;
+            }
+
+            // Setze Arbeitsplatz auf Spieler-Position
+            BlockPos pos = player.getBlockPos();
+            com.chaosstream.economy.WorkplaceManager workplaceManager = com.chaosstream.economy.WorkplaceManager.getInstance();
+            workplaceManager.setWorkplace(npcClass, pos);
+
+            context.getSource().sendFeedback(
+                () -> Text.literal(String.format("§a✓ Arbeitsplatz für %s%s §agesetzt bei X: %d, Y: %d, Z: %d",
+                    npcClass.getColorCode(),
+                    npcClass.getDisplayName(),
+                    pos.getX(),
+                    pos.getY(),
+                    pos.getZ())),
+                true
+            );
+
+            ChaosMod.LOGGER.info("Workplace for {} set at {}", npcClass.getDisplayName(), pos);
+            return 1;
+
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error setting workplace", e);
+            return 0;
+        }
+    }
+
+    /**
+     * Automatische Einrichtung aller Arbeitsplätze um den Village Core
+     * Platziert sie in einem Kreis mit Radius 5
+     */
+    private static int setupWorkplaces(CommandContext<ServerCommandSource> context) {
+        try {
+            ServerCommandSource source = context.getSource();
+            net.minecraft.server.world.ServerWorld world = source.getWorld();
+            VillageManager villageManager = ChaosMod.getVillageManager();
+
+            if (!villageManager.hasVillageCore()) {
+                source.sendError(Text.literal("§cKein Village Core gesetzt! Nutze zuerst /chaos setvillage"));
+                return 0;
+            }
+
+            BlockPos corePos = villageManager.getVillageCorePos();
+            com.chaosstream.economy.WorkplaceManager workplaceManager = com.chaosstream.economy.WorkplaceManager.getInstance();
+            com.chaosstream.npc.NPCClass[] classes = com.chaosstream.npc.NPCClass.values();
+
+            double radius = 5.0;
+            double angleStep = 2.0 * Math.PI / classes.length;
+
+            source.sendFeedback(() -> Text.literal("§eRichte Arbeitsplätze ein..."), false);
+
+            for (int i = 0; i < classes.length; i++) {
+                com.chaosstream.npc.NPCClass npcClass = classes[i];
+                double angle = i * angleStep;
+
+                int dx = (int) (Math.cos(angle) * radius);
+                int dz = (int) (Math.sin(angle) * radius);
+
+                BlockPos workPos = corePos.add(dx, 0, dz);
+                // Passe Y-Höhe an (Boden finden)
+                int y = world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, workPos.getX(), workPos.getZ());
+                workPos = new BlockPos(workPos.getX(), y, workPos.getZ());
+
+                // Setze Workplace
+                workplaceManager.setWorkplace(npcClass, workPos);
+
+                // Setze Block zur Visualisierung (optional)
+                net.minecraft.block.Block block = switch (npcClass) {
+                    case STONE_MINER -> net.minecraft.block.Blocks.STONE;
+                    case IRON_MINER -> net.minecraft.block.Blocks.IRON_ORE;
+                    case GOLD_MINER -> net.minecraft.block.Blocks.GOLD_ORE;
+                    case FARMER -> net.minecraft.block.Blocks.COMPOSTER;
+                    case MUSHROOM_COLLECTOR -> net.minecraft.block.Blocks.BROWN_MUSHROOM_BLOCK;
+                    case WOOD_COLLECTOR -> net.minecraft.block.Blocks.OAK_LOG;
+                    case COOK -> net.minecraft.block.Blocks.FURNACE;
+                    case BLACKSMITH -> net.minecraft.block.Blocks.ANVIL;
+                    case BLASTER -> net.minecraft.block.Blocks.TNT;
+                    case ALCHEMIST -> net.minecraft.block.Blocks.BREWING_STAND;
+                    case HEALER -> net.minecraft.block.Blocks.RED_WOOL;
+                    case BUILDER -> net.minecraft.block.Blocks.CRAFTING_TABLE;
+                };
+
+                world.setBlockState(workPos, block.getDefaultState());
+
+                // Spawn Partikel
+                world.spawnParticles(net.minecraft.particle.ParticleTypes.HAPPY_VILLAGER,
+                    workPos.getX() + 0.5, workPos.getY() + 1.2, workPos.getZ() + 0.5,
+                    10, 0.3, 0.3, 0.3, 0.1);
+
+                final BlockPos finalWorkPos = workPos;
+                source.sendFeedback(() -> Text.literal(String.format("§aSetze %s%s §abei %s",
+                    npcClass.getColorCode(), npcClass.getDisplayName(), finalWorkPos.toShortString())), false);
+            }
+
+            source.sendFeedback(() -> Text.literal("§a✓ Alle Arbeitsplätze eingerichtet!"), true);
+            return 1;
+
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error setting up workplaces", e);
+            return 0;
+        }
+    }
+
+    /**
+     * Setzt alle Ressourcen auf 0 (für Testing)
+     * Usage: /chaos reset-economy
+     */
+    private static int resetEconomy(CommandContext<ServerCommandSource> context) {
+        try {
+            com.chaosstream.economy.ResourceManager resourceManager = com.chaosstream.economy.ResourceManager.getInstance();
+            resourceManager.resetAllResources();
+
+            context.getSource().sendFeedback(
+                () -> Text.literal("§a✓ Economy zurückgesetzt! Alle Ressourcen auf 0."),
+                true
+            );
+
+            ChaosMod.LOGGER.info("Economy reset - all resources set to 0");
+            return 1;
+
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error resetting economy", e);
+            return 0;
+        }
+    }
+
+    /**
+     * Entfernt ALLE NPCs aus der Welt (auch aktive!)
+     * Nützlich zum Cleanup nach einer Session
+     */
+    private static int clearAllNPCs(CommandContext<ServerCommandSource> context) {
+        try {
+            ServerCommandSource source = context.getSource();
+            net.minecraft.server.world.ServerWorld world = source.getWorld();
+
+            int removed = 0;
+            java.util.List<net.minecraft.entity.passive.VillagerEntity> toRemove = new java.util.ArrayList<>();
+
+            // Finde alle Villager mit Custom-Namen (Worker-NPCs)
+            for (net.minecraft.entity.Entity entity : world.iterateEntities()) {
+                if (entity instanceof net.minecraft.entity.passive.VillagerEntity villager) {
+                    if (villager.getCustomName() != null) {
+                        toRemove.add(villager);
+                    }
+                }
+            }
+
+            // Entferne alle gefundenen NPCs
+            for (net.minecraft.entity.passive.VillagerEntity villager : toRemove) {
+                String name = villager.getCustomName() != null
+                    ? villager.getCustomName().getString()
+                    : "Unnamed";
+                ChaosMod.LOGGER.info("Entferne NPC: {} (UUID: {})", name, villager.getUuid());
+                villager.discard();
+                removed++;
+            }
+
+            // Setze alle Workers auf INACTIVE
+            com.chaosstream.npc.NPCManager npcManager = com.chaosstream.npc.NPCManager.getInstance();
+            for (com.chaosstream.npc.WorkerNPC worker : npcManager.getAllWorkers()) {
+                if (worker.getState() == com.chaosstream.npc.WorkerNPC.WorkerState.ACTIVE) {
+                    worker.setState(com.chaosstream.npc.WorkerNPC.WorkerState.INACTIVE);
+                }
+            }
+            npcManager.saveNPCs();
+
+            // Final-Kopie für Lambda
+            final int finalRemoved = removed;
+            source.sendFeedback(
+                () -> Text.literal("§a✓ Alle NPCs entfernt: " + finalRemoved + " NPCs").formatted(Formatting.GREEN),
+                true
+            );
+
+            ChaosMod.LOGGER.info("Alle NPCs entfernt: {} NPCs", removed);
+            return 1;
+
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error clearing NPCs", e);
+            return 0;
+        }
+    }
+
+    // ===========================
+    // FOLLOWER-COMMANDS
+    // ===========================
+
+    private static int assignFollower(CommandContext<ServerCommandSource> context) {
+        try {
+            String viewerName = StringArgumentType.getString(context, "viewer_name");
+            ServerPlayerEntity player = context.getSource().getPlayer();
+
+            com.chaosstream.npc.NPCManager npcManager = com.chaosstream.npc.NPCManager.getInstance();
+            com.chaosstream.npc.WorkerNPC worker = npcManager.getWorkerByViewerName(viewerName);
+
+            if (worker == null) {
+                context.getSource().sendError(Text.literal("§cWorker nicht gefunden: " + viewerName));
+                return 0;
+            }
+
+            boolean success = com.chaosstream.npc.FollowerManager.getInstance().assignFollower(player, worker.getUuid());
+            if (success) {
+                context.getSource().sendFeedback(
+                    () -> Text.literal("§a[Follower] " + viewerName + " folgt dir jetzt!"),
+                    false
+                );
+                return 1;
+            } else {
+                context.getSource().sendError(Text.literal("§cKonnte Follower nicht zuweisen (Max: 3)"));
+                return 0;
+            }
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error assigning follower", e);
+            return 0;
+        }
+    }
+
+    private static int unassignFollower(CommandContext<ServerCommandSource> context) {
+        try {
+            String viewerName = StringArgumentType.getString(context, "viewer_name");
+
+            com.chaosstream.npc.NPCManager npcManager = com.chaosstream.npc.NPCManager.getInstance();
+            com.chaosstream.npc.WorkerNPC worker = npcManager.getWorkerByViewerName(viewerName);
+
+            if (worker == null) {
+                context.getSource().sendError(Text.literal("§cWorker nicht gefunden: " + viewerName));
+                return 0;
+            }
+
+            if (!worker.isFollowing()) {
+                context.getSource().sendError(Text.literal("§c" + viewerName + " ist kein Follower"));
+                return 0;
+            }
+
+            com.chaosstream.npc.FollowerManager.getInstance().unassignFollower(worker.getUuid(), true);
+            context.getSource().sendFeedback(
+                () -> Text.literal("§a[Follower] " + viewerName + " entlassen!"),
+                false
+            );
+            return 1;
+
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error unassigning follower", e);
+            return 0;
+        }
+    }
+
+    private static int followerInventory(CommandContext<ServerCommandSource> context) {
+        try {
+            String viewerName = StringArgumentType.getString(context, "viewer_name");
+
+            com.chaosstream.npc.NPCManager npcManager = com.chaosstream.npc.NPCManager.getInstance();
+            com.chaosstream.npc.WorkerNPC worker = npcManager.getWorkerByViewerName(viewerName);
+
+            if (worker == null || !worker.isFollowing()) {
+                context.getSource().sendError(Text.literal("§cKein Follower mit diesem Namen"));
+                return 0;
+            }
+
+            java.util.Map<com.chaosstream.economy.ResourceType, Integer> inv = worker.getFollowerInventory();
+            if (inv.isEmpty()) {
+                context.getSource().sendFeedback(
+                    () -> Text.literal("§7Inventar von " + viewerName + " ist leer"),
+                    false
+                );
+                return 1;
+            }
+
+            context.getSource().sendFeedback(
+                () -> Text.literal("§a[Follower] Inventar von " + viewerName + ":"),
+                false
+            );
+
+            for (java.util.Map.Entry<com.chaosstream.economy.ResourceType, Integer> entry : inv.entrySet()) {
+                String line = String.format("  §7- §f%dx %s%s",
+                    entry.getValue(),
+                    entry.getKey().getColorCode(),
+                    entry.getKey().getDisplayName()
+                );
+                context.getSource().sendFeedback(() -> Text.literal(line), false);
+            }
+
+            return 1;
+
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error showing follower inventory", e);
+            return 0;
+        }
+    }
+}

@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.chaosstream.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "DoorPathfindingMixin"
+  ],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

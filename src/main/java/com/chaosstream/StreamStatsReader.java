@@ -1,0 +1,239 @@
+package com.chaosstream;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.File;
+import java.io.FileReader;
+
+/**
+ * Liest Stream-Statistiken aus der von Streamerbot geschriebenen JSON-Datei.
+ * Diese Daten werden für den nächtlichen Chaos-Check verwendet.
+ */
+public class StreamStatsReader {
+    private static final Logger LOGGER = LoggerFactory.getLogger("StreamStatsReader");
+    private static final String STATS_FILE = "stream-stats-input.json";
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    // Maximales Alter der Stats in Millisekunden (5 Minuten)
+    private static final long MAX_STATS_AGE_MS = 5 * 60 * 1000;
+
+    private static StreamStatsReader instance;
+
+    private StreamStatsReader() {}
+
+    public static StreamStatsReader getInstance() {
+        if (instance == null) {
+            instance = new StreamStatsReader();
+        }
+        return instance;
+    }
+
+    /**
+     * Datenklasse für Stream-Statistiken
+     */
+    public static class StreamStats {
+        // Feste Werte (werden immer addiert)
+        public double streamDurationHours = 0;      // Stream-Dauer in Stunden
+        public int viewerCount = 0;                  // Aktuelle Zuschauerzahl
+        public double chatMessagesPerMinute = 0;     // Chat-Nachrichten pro Minute
+
+        // Volatile Werte (Würfel entscheidet: +/-/×)
+        public int newLikes = 0;                     // Neue Likes seit letztem Check
+        public int newSubs = 0;                      // Neue Subscriber
+        public double donationsEuros = 0;            // Spenden in Euro
+
+        // Metadaten
+        public long timestamp = 0;                   // Zeitstempel der Daten
+        public String platform = "unknown";          // Plattform (twitch, youtube, etc.)
+        public String streamer = "unknown";          // Streamer-Name
+
+        @Override
+        public String toString() {
+            return String.format(
+                "StreamStats[duration=%.1fh, viewers=%d, chat=%.1f/min, likes=%d, subs=%d, donations=%.2f€]",
+                streamDurationHours, viewerCount, chatMessagesPerMinute,
+                newLikes, newSubs, donationsEuros
+            );
+        }
+    }
+
+    /**
+     * Liest und parst Stream-Stats aus der JSON-Datei.
+     *
+     * @return StreamStats-Objekt oder null wenn Datei fehlt/ungültig
+     */
+    public StreamStats readStats() {
+        File file = new File(STATS_FILE);
+
+        if (!file.exists()) {
+            LOGGER.warn("Stream-Stats-Datei nicht gefunden: {}", STATS_FILE);
+            return null;
+        }
+
+        try (FileReader reader = new FileReader(file)) {
+            JsonObject root = GSON.fromJson(reader, JsonObject.class);
+
+            if (root == null) {
+                LOGGER.error("JSON-Datei ist leer oder ungültig");
+                return null;
+            }
+
+            StreamStats stats = new StreamStats();
+
+            // Timestamp
+            if (root.has("timestamp")) {
+                stats.timestamp = root.get("timestamp").getAsLong();
+            } else {
+                stats.timestamp = System.currentTimeMillis();
+            }
+
+            // Stream-Daten (feste Werte)
+            if (root.has("stream")) {
+                JsonObject stream = root.getAsJsonObject("stream");
+
+                if (stream.has("duration_hours")) {
+                    stats.streamDurationHours = stream.get("duration_hours").getAsDouble();
+                }
+                if (stream.has("viewers")) {
+                    stats.viewerCount = stream.get("viewers").getAsInt();
+                }
+                if (stream.has("chat_messages_per_minute")) {
+                    stats.chatMessagesPerMinute = stream.get("chat_messages_per_minute").getAsDouble();
+                }
+            }
+
+            // Volatile Daten (Würfel-Werte)
+            if (root.has("volatile")) {
+                JsonObject volatile_ = root.getAsJsonObject("volatile");
+
+                if (volatile_.has("new_likes")) {
+                    stats.newLikes = volatile_.get("new_likes").getAsInt();
+                }
+                if (volatile_.has("new_subs")) {
+                    stats.newSubs = volatile_.get("new_subs").getAsInt();
+                }
+                if (volatile_.has("donations_euros")) {
+                    stats.donationsEuros = volatile_.get("donations_euros").getAsDouble();
+                }
+            }
+
+            // Metadaten
+            if (root.has("meta")) {
+                JsonObject meta = root.getAsJsonObject("meta");
+
+                if (meta.has("platform")) {
+                    stats.platform = meta.get("platform").getAsString();
+                }
+                if (meta.has("streamer")) {
+                    stats.streamer = meta.get("streamer").getAsString();
+                }
+            }
+
+            LOGGER.info("Stream-Stats geladen: {}", stats);
+            return stats;
+
+        } catch (Exception e) {
+            LOGGER.error("Fehler beim Lesen der Stream-Stats", e);
+            return null;
+        }
+    }
+
+    /**
+     * Erstellt Test-Stats für Offline-Testing.
+     * REDUZIERTE Werte für besseres Anfangs-Balancing.
+     *
+     * @return StreamStats mit niedrigen Anfangswerten
+     */
+    public StreamStats createTestStats() {
+        StreamStats stats = new StreamStats();
+
+        // REDUZIERTE Werte für Tag 1 Balance
+        stats.streamDurationHours = 1.0;   // 10 Punkte
+        stats.viewerCount = 10;             // 10 Punkte
+        stats.chatMessagesPerMinute = 2.0;  // 20 Punkte
+        stats.newLikes = 10;                // 20 Punkte
+        stats.newSubs = 0;                  // 0 Punkte
+        stats.donationsEuros = 0.0;         // 0 Punkte
+        stats.timestamp = System.currentTimeMillis();
+        stats.platform = "test";
+        stats.streamer = "TestStreamer";
+        // = ~40-60 Chaos ohne NPCs (Tier 1-2)
+
+        LOGGER.info("Test-Stats erstellt: {}", stats);
+        return stats;
+    }
+
+    /**
+     * Erstellt High-Chaos Test-Stats.
+     *
+     * @return StreamStats mit hohen Werten
+     */
+    public StreamStats createHighChaosTestStats() {
+        StreamStats stats = new StreamStats();
+
+        stats.streamDurationHours = 5.0;
+        stats.viewerCount = 100;
+        stats.chatMessagesPerMinute = 20.0;
+        stats.newLikes = 500;
+        stats.newSubs = 10;
+        stats.donationsEuros = 100.0;
+        stats.timestamp = System.currentTimeMillis();
+        stats.platform = "test";
+        stats.streamer = "TestStreamer";
+
+        return stats;
+    }
+
+    /**
+     * Erstellt Low-Chaos Test-Stats.
+     *
+     * @return StreamStats mit niedrigen Werten
+     */
+    public StreamStats createLowChaosTestStats() {
+        StreamStats stats = new StreamStats();
+
+        stats.streamDurationHours = 0.5;
+        stats.viewerCount = 5;
+        stats.chatMessagesPerMinute = 1.0;
+        stats.newLikes = 5;
+        stats.newSubs = 0;
+        stats.donationsEuros = 0.0;
+        stats.timestamp = System.currentTimeMillis();
+        stats.platform = "test";
+        stats.streamer = "TestStreamer";
+
+        return stats;
+    }
+
+    /**
+     * Prüft ob die Stats noch aktuell sind (nicht älter als 5 Minuten).
+     *
+     * @param stats Die zu prüfenden Stats
+     * @return true wenn Stats aktuell sind
+     */
+    public boolean isStatsValid(StreamStats stats) {
+        if (stats == null) return false;
+
+        long age = System.currentTimeMillis() - stats.timestamp;
+        boolean valid = age <= MAX_STATS_AGE_MS;
+
+        if (!valid) {
+            LOGGER.warn("Stream-Stats sind veraltet (Alter: {} Minuten)", age / 60000);
+        }
+
+        return valid;
+    }
+
+    /**
+     * Prüft ob die Stats-Datei existiert.
+     *
+     * @return true wenn Datei existiert
+     */
+    public boolean hasStatsFile() {
+        return new File(STATS_FILE).exists();
+    }
+}

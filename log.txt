@@ -1,0 +1,8 @@
+[16:57:06] [Server thread/WARN]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - KEIN PATH gefunden zu Zombie (Distanz: {:.1f}, Versuch 3.2441364003412136/9)
+[16:57:07] [Server thread/WARN]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - KEIN PATH gefunden zu Zombie (Distanz: {:.1f}, Versuch 3.265275918330754/10)
+[16:57:07] [Server thread/WARN]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - ANTI-FREEZE: Zu viele Pathfinding-Fehler, breche Goal ab!
+[16:57:07] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Mob gefunden: Zombie (Distance: {:.1f} Blöcke)
+[16:57:07] [Server thread/INFO]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - Startet Angriff auf Zombie
+[16:57:07] [Server thread/WARN]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - KEIN PATH gefunden zu Zombie (Distanz: {:.1f}, Versuch 3.3737934977185566/1)
+[16:57:07] [Server thread/WARN]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - KEIN PATH gefunden zu Zombie (Distanz: {:.1f}, Versuch 3.406585533134624/2)
+[16:57:07] [Server thread/WARN]: [AttackGoal] NPC §7[Stein-Sammler] §fTestViewer1 - KEIN PATH gefunden zu Zombie (Distanz: {:.1f}, Ver

@@ -1,0 +1,8 @@
+{
+  "track_id": "npc_improvements_20260105",
+  "type": "feature",
+  "status": "new",
+  "created_at": "2026-01-05T14:30:00Z",
+  "updated_at": "2026-01-05T14:30:00Z",
+  "description": "Ich habe mehrere punkte. Das Schild wird momentan durch xray symbolisiert. Ich möchte lieber einen partikel effekt der das zeigt. Schild haben npcs in der nacht (falls schild vorhanden) oder wenn sie follower von mir sind. Türen sind so programiert (teil der mauer) das sie für mich oder npcs augehen. Das funktioniert bei npcs perfekt, bei mir öffnen sie sich, gehen aber nicht mehr zu. Momentan haben meine npcs einen fleetosafety modus indem sie zum core zum heilen rennen, ist es bereits implementiert das sie hier (nur sehr defensiv also wenn gegner nur 5 blöcke entfernt ist oder so) angreifen soll? in einem test war ich mir nicht sicher ob er gerade einen freeze bug hatte oder nicht mehr angegriffen hat weil er passiv dort stand..."
+}
