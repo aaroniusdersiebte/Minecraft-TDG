@@ -49,6 +49,9 @@ public class ArmorBuffSystem {
             // Überspringe Follower (die haben eigenen goldenen Glow)
             if (worker.isFollowing()) continue;
 
+            // entityUUID can be null if worker was never spawned
+            if (worker.getEntityUUID() == null) continue;
+
             CustomWorkerEntity entity = npcManager.getEntity(worker.getEntityUUID());
             if (entity == null || !entity.isAlive()) continue;
 
@@ -96,8 +99,20 @@ public class ArmorBuffSystem {
         int deactivatedCount = 0;
 
         for (WorkerNPC worker : npcManager.getAllWorkers()) {
+            // Nur NPCs mit aktivem Buff bearbeiten
+            if (!worker.hasArmorBuff()) continue;
+
+            // entityUUID can be null if worker died or was removed
+            if (worker.getEntityUUID() == null) {
+                worker.setArmorBuff(false);
+                continue;
+            }
+
             CustomWorkerEntity entity = npcManager.getEntity(worker.getEntityUUID());
-            if (entity == null) continue;
+            if (entity == null) {
+                worker.setArmorBuff(false);
+                continue;
+            }
 
             var maxHealthAttr = entity.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH);
             if (maxHealthAttr != null) {
@@ -114,9 +129,9 @@ public class ArmorBuffSystem {
 
                     // Deaktiviere Glowing-Effekt
                     glowManager.disableArmorBuffGlow(server, entity);
-                    worker.setArmorBuff(false);
                 }
             }
+            worker.setArmorBuff(false);
         }
 
         if (deactivatedCount > 0) {

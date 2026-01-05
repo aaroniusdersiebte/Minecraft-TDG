@@ -325,6 +325,7 @@ public class NPCManager {
      * Gibt CustomWorkerEntity anhand Entity-UUID zurück (Alias für getEntityByUUID)
      */
     public CustomWorkerEntity getEntity(UUID entityUUID) {
+        if (entityUUID == null) return null;
         return entities.get(entityUUID);
     }
 
