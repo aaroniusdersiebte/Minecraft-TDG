@@ -177,12 +177,17 @@ goto REFRESH
 :: --------------------------------------------------------
 :BRANCH
 echo.
-echo ---- Branches ---------------------------------------------
+echo ---- Branch / Remote --------------------------------------
 git branch -a
+echo.
+set CURREMOTE=kein remote
+for /f "delims=" %%r in ('git remote get-url origin 2^>nul') do set CURREMOTE=%%r
+echo   Remote: !CURREMOTE!
 echo.
 echo   1) Branch wechseln
 echo   2) Neuen Branch erstellen
-echo   3) Zurueck
+echo   3) Remote-URL aendern (anderes Repo verbinden)
+echo   4) Zurueck
 echo.
 set /p BACTION="Aktion: "
 
@@ -202,6 +207,26 @@ if "!BACTION!"=="2" (
         echo [FEHLER] Erstellen fehlgeschlagen.
     ) else (
         echo [OK] Branch erstellt: !BNAME!
+    )
+)
+if "!BACTION!"=="3" (
+    echo.
+    echo   Aktuelle URL: !CURREMOTE!
+    set /p NEWURL="   Neue Remote-URL: "
+    if "!NEWURL!"=="" (
+        echo [!] Keine URL eingegeben - Abbruch.
+    ) else (
+        git remote get-url origin >nul 2>&1
+        if errorlevel 1 (
+            git remote add origin "!NEWURL!"
+        ) else (
+            git remote set-url origin "!NEWURL!"
+        )
+        if errorlevel 1 (
+            echo [FEHLER] Remote konnte nicht gesetzt werden.
+        ) else (
+            echo [OK] Remote geaendert zu: !NEWURL!
+        )
     )
 )
 echo.
