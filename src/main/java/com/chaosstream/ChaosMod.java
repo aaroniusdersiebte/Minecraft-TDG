@@ -89,6 +89,11 @@ public class ChaosMod implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(serverInstance -> {
             LOGGER.info("Server started - Starting file watcher...");
             server = serverInstance;  // Speichere Server-Referenz für globalen Zugriff
+
+            // WICHTIG: Reset Singletons für Server-Neustart (lädt NPCs neu aus Datei)
+            NPCManager.resetInstance();
+            npcManager = NPCManager.getInstance();
+
             fileWatcher.start();
 
             // Initialisiere Glowing-Teams für Rüstungs-Effekte
@@ -175,6 +180,11 @@ public class ChaosMod implements ModInitializer {
             // BossBar-Update nur jede Sekunde (Performance)
             if (tickServer.getTicks() % 20 == 0) {
                 followerManager.updateBossBars(tickServer);
+            }
+
+            // Nametag DataTracker Sync (2x pro Sekunde für flüssige HP/Activity Updates)
+            if (tickServer.getTicks() % 10 == 0) {
+                com.chaosstream.npc.NPCManager.getInstance().tickSyncedData();
             }
 
             // Update scoreboard

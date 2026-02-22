@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cat:*)",
+      "Bash(mkdir:*)",
+      "Bash(./gradlew build:*)",
+      "Bash(gradle wrapper:*)",
+      "Bash(curl:*)",
+      "Bash(chmod:*)",
+      "Read(//usr/**)",
+      "Bash(xargs cat:*)",
+      "Bash(rm:*)",
+      "WebSearch",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:docs.fabricmc.net)",
+      "WebFetch(domain:journeymap-api.readthedocs.io)",
+      "Bash(ls:*)",
+      "Bash(gradlew.bat build:*)",
+      "Bash(grep:*)",
+      "Bash(./gradlew compileJava:*)",
+      "WebFetch(domain:docs.streamer.bot)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

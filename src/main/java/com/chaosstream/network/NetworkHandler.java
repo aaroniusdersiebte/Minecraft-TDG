@@ -531,7 +531,7 @@ public class NetworkHandler {
             if (!ccm.canChangeClass(worker.getViewerName())) {
                 // Holen wir das Cooldown-Ende direkt aus der Map (leider nicht public, daher Workaround)
                 // Für jetzt: 0 = kein Cooldown sichtbar (kann später verbessert werden)
-                cooldownEndMs = System.currentTimeMillis() + 60 * 60 * 1000; // Placeholder
+                cooldownEndMs = System.currentTimeMillis() + 10 * 60 * 1000; // 10 Minuten Cooldown
             }
 
             // Packet erstellen
@@ -611,24 +611,50 @@ public class NetworkHandler {
                         return;
                     }
 
-                    // Cooldown prüfen
-                    ClassChangeManager ccm = ClassChangeManager.getInstance();
-                    if (!ccm.canChangeClass(worker.getViewerName())) {
-                        player.sendMessage(net.minecraft.text.Text.literal(
-                                "§cKlassenwechsel auf Cooldown!"), false);
-                        return;
-                    }
-
-                    // Klassenwechsel durchführen
+                    // KEIN Cooldown für Admin-Aktionen via GUI
                     boolean success = npcManager.changeNPCClass(worker.getViewerName(), packet.targetClass);
                     if (success) {
-                        ccm.applyClassChange(worker.getViewerName());
                         player.sendMessage(net.minecraft.text.Text.literal(
                                 "§aKlasse gewechselt zu " + packet.targetClass), false);
                     } else {
                         player.sendMessage(net.minecraft.text.Text.literal(
                                 "§cKlassenwechsel fehlgeschlagen!"), false);
                     }
+                }
+
+                case HEAL_NPC -> {
+                    // Hole Entity
+                    var entity = npcManager.getEntityByWorkerUUID(worker.getUuid());
+                    if (entity == null || !entity.isAlive()) {
+                        player.sendMessage(net.minecraft.text.Text.literal("§cNPC nicht gefunden!"), false);
+                        return;
+                    }
+
+                    // Prüfe ob NPC Heilung braucht
+                    if (entity.getHealth() >= entity.getMaxHealth()) {
+                        player.sendMessage(net.minecraft.text.Text.literal("§eNPC hat volle HP!"), false);
+                        return;
+                    }
+
+                    // Suche gebratenes Fleisch im Spieler-Inventar
+                    net.minecraft.item.ItemStack cookedMeat = findCookedMeat(player);
+                    if (cookedMeat == null || cookedMeat.isEmpty()) {
+                        player.sendMessage(net.minecraft.text.Text.literal("§cKein gebratenes Fleisch im Inventar!"), false);
+                        return;
+                    }
+
+                    // Heile NPC um 4 HP
+                    float newHealth = Math.min(entity.getHealth() + 4.0f, entity.getMaxHealth());
+                    entity.setHealth(newHealth);
+
+                    // Entferne 1 Fleisch
+                    cookedMeat.decrement(1);
+
+                    // Feedback
+                    player.sendMessage(net.minecraft.text.Text.literal(
+                            "§a" + worker.getViewerName() + " wurde geheilt! (+4 HP)"), false);
+                    LOGGER.info("NPC {} geheilt via GUI (HP: {}/{})",
+                            worker.getViewerName(), (int) newHealth, (int) entity.getMaxHealth());
                 }
             }
 
@@ -641,5 +667,29 @@ public class NetworkHandler {
         } catch (Exception e) {
             LOGGER.error("Fehler bei NPC-Action für Worker {}", packet.workerUUID, e);
         }
+    }
+
+    /**
+     * Sucht gebratenes Fleisch im Spieler-Inventar
+     * @return ItemStack zum Decrementieren oder null
+     */
+    private static net.minecraft.item.ItemStack findCookedMeat(net.minecraft.server.network.ServerPlayerEntity player) {
+        var cookedMeats = java.util.Set.of(
+                net.minecraft.item.Items.COOKED_BEEF,
+                net.minecraft.item.Items.COOKED_PORKCHOP,
+                net.minecraft.item.Items.COOKED_CHICKEN,
+                net.minecraft.item.Items.COOKED_MUTTON,
+                net.minecraft.item.Items.COOKED_RABBIT,
+                net.minecraft.item.Items.COOKED_SALMON,
+                net.minecraft.item.Items.COOKED_COD
+        );
+
+        for (int i = 0; i < player.getInventory().size(); i++) {
+            net.minecraft.item.ItemStack stack = player.getInventory().getStack(i);
+            if (cookedMeats.contains(stack.getItem())) {
+                return stack;
+            }
+        }
+        return null;
     }
 }

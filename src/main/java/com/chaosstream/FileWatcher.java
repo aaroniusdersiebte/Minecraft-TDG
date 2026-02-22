@@ -319,7 +319,10 @@ public class FileWatcher {
 
             case "spawn_worker":
                 String workerName = data.has("viewer_name") ? data.get("viewer_name").getAsString() : "Worker";
-                String workerClass = data.has("class") ? data.get("class").getAsString() : "stone_miner";
+                // Visualizer schreibt "npc_class", Fallback auf "class" für Kompatibilität
+                String workerClass = data.has("npc_class") && !data.get("npc_class").isJsonNull()
+                        ? data.get("npc_class").getAsString()
+                        : (data.has("class") ? data.get("class").getAsString() : "stone_miner");
                 String workerPlayer = data.has("player") ? data.get("player").getAsString() : null;
                 spawnHandler.queueWorkerSpawn(workerName, workerClass, workerPlayer);
                 ChaosMod.LOGGER.info("Queued worker spawn: {} (Class: {}) for player: {}", workerName, workerClass, workerPlayer);

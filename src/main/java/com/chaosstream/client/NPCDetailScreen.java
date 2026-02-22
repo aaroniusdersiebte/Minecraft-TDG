@@ -96,31 +96,34 @@ public class NPCDetailScreen extends Screen {
             ClientNetworkHandler.sendNPCAction(data.workerUUID, NPCActionPacket.Action.RESET_AI);
         }).dimensions(buttonX, buttonY + 25, buttonWidth, buttonHeight).build());
 
-        // Klassenwechsel-Buttons (nur wenn kein Cooldown)
-        if (!data.hasCooldown()) {
-            int classButtonY = buttonY + 70;
-            int classButtonWidth = 52;
-            int classButtonHeight = 18;
-            int col = 0;
-            int row = 0;
+        // Heal Button
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("HEILEN"), button -> {
+            ClientNetworkHandler.sendNPCAction(data.workerUUID, NPCActionPacket.Action.HEAL_NPC);
+        }).dimensions(buttonX, buttonY + 50, buttonWidth, buttonHeight).build());
 
-            for (String npcClass : NPC_CLASSES) {
-                if (npcClass.equals(data.npcClassName)) continue; // Aktuelle Klasse überspringen
+        // Klassenwechsel-Buttons (Admin-GUI: immer sichtbar, kein Cooldown-Check)
+        int classButtonY = buttonY + 70;
+        int classButtonWidth = 52;
+        int classButtonHeight = 18;
+        int col = 0;
+        int row = 0;
 
-                String displayName = getShortClassName(npcClass);
-                int bx = panelLeft + PADDING + col * (classButtonWidth + 4);
-                int by = panelTop + PANEL_HEIGHT - 75 + row * (classButtonHeight + 3);
+        for (String npcClass : NPC_CLASSES) {
+            if (npcClass.equals(data.npcClassName)) continue; // Aktuelle Klasse überspringen
 
-                final String targetClass = npcClass;
-                this.addDrawableChild(ButtonWidget.builder(Text.literal(displayName), button -> {
-                    ClientNetworkHandler.sendNPCAction(data.workerUUID, NPCActionPacket.Action.CHANGE_CLASS, targetClass.toLowerCase());
-                }).dimensions(bx, by, classButtonWidth, classButtonHeight).build());
+            String displayName = getShortClassName(npcClass);
+            int bx = panelLeft + PADDING + col * (classButtonWidth + 4);
+            int by = panelTop + PANEL_HEIGHT - 75 + row * (classButtonHeight + 3);
 
-                col++;
-                if (col >= 6) {
-                    col = 0;
-                    row++;
-                }
+            final String targetClass = npcClass;
+            this.addDrawableChild(ButtonWidget.builder(Text.literal(displayName), button -> {
+                ClientNetworkHandler.sendNPCAction(data.workerUUID, NPCActionPacket.Action.CHANGE_CLASS, targetClass.toLowerCase());
+            }).dimensions(bx, by, classButtonWidth, classButtonHeight).build());
+
+            col++;
+            if (col >= 6) {
+                col = 0;
+                row++;
             }
         }
     }
@@ -250,8 +253,9 @@ public class NPCDetailScreen extends Screen {
         drawBox(context, boxX, classChangeY, boxWidth, 85);
         context.drawText(this.textRenderer, decrypt("UMSCHULEN", decryptProgress, 500), boxX + 8, classChangeY + 6, TEXT_COLOR, false);
 
+        // Cooldown neben UMSCHULEN anzeigen (nicht darunter, wird von Buttons überdeckt)
         if (data.hasCooldown()) {
-            context.drawText(this.textRenderer, "Cooldown: " + data.getFormattedCooldown(), boxX + 8, classChangeY + 22, WARNING_COLOR, false);
+            context.drawText(this.textRenderer, "(" + data.getFormattedCooldown() + ")", boxX + 85, classChangeY + 6, WARNING_COLOR, false);
         }
 
         // (Klassen-Buttons werden von Minecraft gerendert)

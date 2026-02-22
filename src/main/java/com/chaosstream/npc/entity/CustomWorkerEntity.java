@@ -8,6 +8,9 @@ import net.minecraft.entity.ai.pathing.MobNavigation;
 import net.minecraft.entity.attribute.DefaultAttributeContainer;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.damage.DamageSource;
+import net.minecraft.entity.data.DataTracker;
+import net.minecraft.entity.data.TrackedData;
+import net.minecraft.entity.data.TrackedDataHandlerRegistry;
 import net.minecraft.entity.mob.PathAwareEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -26,6 +29,18 @@ import net.minecraft.world.World;
  * - Zukunftssicher für Custom Models/Textures
  */
 public class CustomWorkerEntity extends PathAwareEntity {
+
+    // DataTracker für Client-Sync (Nametag-Rendering)
+    private static final TrackedData<Integer> LEVEL = DataTracker.registerData(
+        CustomWorkerEntity.class, TrackedDataHandlerRegistry.INTEGER);
+    private static final TrackedData<String> VIEWER_NAME = DataTracker.registerData(
+        CustomWorkerEntity.class, TrackedDataHandlerRegistry.STRING);
+    private static final TrackedData<String> NPC_CLASS = DataTracker.registerData(
+        CustomWorkerEntity.class, TrackedDataHandlerRegistry.STRING);
+    private static final TrackedData<String> ACTIVITY = DataTracker.registerData(
+        CustomWorkerEntity.class, TrackedDataHandlerRegistry.STRING);
+    private static final TrackedData<String> CLASS_COLOR = DataTracker.registerData(
+        CustomWorkerEntity.class, TrackedDataHandlerRegistry.STRING);
 
     public CustomWorkerEntity(EntityType<? extends PathAwareEntity> entityType, World world) {
         super(entityType, world);
@@ -46,7 +61,7 @@ public class CustomWorkerEntity extends PathAwareEntity {
      */
     public static DefaultAttributeContainer.Builder createWorkerAttributes() {
         return PathAwareEntity.createMobAttributes()
-            .add(EntityAttributes.GENERIC_MAX_HEALTH, 30.0)      // Basis HP (wird via Stats erhöht)
+            .add(EntityAttributes.GENERIC_MAX_HEALTH, 60.0)      // Basis HP (wird via Stats erhöht)
             .add(EntityAttributes.GENERIC_MOVEMENT_SPEED, 0.3)    // Basis Movement Speed
             .add(EntityAttributes.GENERIC_ARMOR, 0.0)             // Basis Armor (wird via DEF-Stat gesetzt)
             .add(EntityAttributes.GENERIC_ATTACK_DAMAGE, 2.0)     // Basis Attack Damage
@@ -97,4 +112,81 @@ public class CustomWorkerEntity extends PathAwareEntity {
 
     // KEINE Brain-Methoden überschreiben!
     // PathAwareEntity nutzt GoalSelector nativ, kein Brain-System
+
+    // ===== DataTracker Initialisierung =====
+
+    @Override
+    protected void initDataTracker() {
+        super.initDataTracker();
+        this.dataTracker.startTracking(LEVEL, 1);
+        this.dataTracker.startTracking(VIEWER_NAME, "");
+        this.dataTracker.startTracking(NPC_CLASS, "");
+        this.dataTracker.startTracking(ACTIVITY, "Idle");
+        this.dataTracker.startTracking(CLASS_COLOR, "§7");
+    }
+
+    // ===== Getters (Client-Readable) =====
+
+    public int getSyncedLevel() {
+        return this.dataTracker.get(LEVEL);
+    }
+
+    public String getSyncedViewerName() {
+        return this.dataTracker.get(VIEWER_NAME);
+    }
+
+    public String getSyncedNPCClass() {
+        return this.dataTracker.get(NPC_CLASS);
+    }
+
+    public String getSyncedActivity() {
+        return this.dataTracker.get(ACTIVITY);
+    }
+
+    public String getSyncedClassColor() {
+        return this.dataTracker.get(CLASS_COLOR);
+    }
+
+    // ===== Setters (Server-Only) =====
+
+    public void setSyncedLevel(int level) {
+        this.dataTracker.set(LEVEL, level);
+    }
+
+    public void setSyncedViewerName(String name) {
+        this.dataTracker.set(VIEWER_NAME, name);
+    }
+
+    public void setSyncedNPCClass(String npcClass) {
+        this.dataTracker.set(NPC_CLASS, npcClass);
+    }
+
+    public void setSyncedActivity(String activity) {
+        this.dataTracker.set(ACTIVITY, activity);
+    }
+
+    public void setSyncedClassColor(String colorCode) {
+        this.dataTracker.set(CLASS_COLOR, colorCode);
+    }
+
+    /**
+     * Aktualisiert alle synced Daten aus WorkerNPC
+     * Wird von NPCManager aufgerufen
+     */
+    public void syncFromWorkerNPC(WorkerNPC worker) {
+        if (worker == null) return;
+        setSyncedLevel(worker.getLevel());
+        setSyncedViewerName(worker.getViewerName());
+        setSyncedNPCClass(worker.getNpcClass().getDisplayName());
+        setSyncedClassColor(worker.getNpcClass().getColorCode());
+
+        // Activity basierend auf State
+        if (worker.isFollowing()) {
+            setSyncedActivity("Following");
+        } else if (worker.isInCombat()) {
+            setSyncedActivity("Fighting");
+        } else {
+            setSyncedActivity("Working");
+        }
+    }
 }

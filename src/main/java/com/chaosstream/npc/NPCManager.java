@@ -81,6 +81,90 @@ public class NPCManager {
         return instance;
     }
 
+    /**
+     * Reset für Server-Neustart (Singleton muss neu laden)
+     * Wird von ChaosMod.SERVER_STARTED aufgerufen
+     * WICHTIG: Kein saveNPCs() hier! Die Map könnte leer sein nach Server-Stop.
+     * Speichern passiert in SERVER_STOPPING.
+     */
+    public static void resetInstance() {
+        if (instance != null) {
+            LOGGER.info("[DEBUG] resetInstance: Alte Instanz hatte {} workers, {} viewerToUUID",
+                instance.workers.size(), instance.viewerToUUID.size());
+        }
+        LOGGER.info("NPCManager Reset - Singleton wird zurückgesetzt...");
+        instance = null;
+    }
+
+    // ==================== SYNCED DATA UPDATES ====================
+
+    /**
+     * Aktualisiert die DataTracker-Werte aller aktiven NPCs
+     * Wird alle 10 Ticks aufgerufen (2x pro Sekunde)
+     */
+    public void tickSyncedData() {
+        for (WorkerNPC worker : workers.values()) {
+            if (worker.getState() != WorkerNPC.WorkerState.ACTIVE) continue;
+
+            UUID entityUUID = worker.getEntityUUID();
+            if (entityUUID == null) continue;
+
+            CustomWorkerEntity entity = entities.get(entityUUID);
+            if (entity == null || !entity.isAlive()) continue;
+
+            // Sync Level (falls sich geändert hat)
+            if (entity.getSyncedLevel() != worker.getLevel()) {
+                entity.setSyncedLevel(worker.getLevel());
+            }
+
+            // Activity basierend auf aktuellem Zustand
+            String newActivity = determineActivity(worker, entity);
+            if (!newActivity.equals(entity.getSyncedActivity())) {
+                entity.setSyncedActivity(newActivity);
+            }
+        }
+    }
+
+    /**
+     * Bestimmt die aktuelle Activity eines NPCs
+     */
+    private String determineActivity(WorkerNPC worker, CustomWorkerEntity entity) {
+        // Priorität 1: Fighting (wenn inCombat Flag gesetzt)
+        if (worker.isInCombat()) {
+            return "Fighting";
+        }
+
+        // Priorität 2: Following
+        if (worker.isFollowing()) {
+            return "Following";
+        }
+
+        // Priorität 3: Klassen-spezifische Aktivitäten
+        NPCClass npcClass = worker.getNpcClass();
+        switch (npcClass) {
+            case HEALER:
+                return "Healing";
+            case BUILDER:
+                return "Building";
+            case STONE_MINER, IRON_MINER, GOLD_MINER:
+                return "Mining";
+            case FARMER:
+                return "Farming";
+            case MUSHROOM_COLLECTOR, WOOD_COLLECTOR:
+                return "Collecting";
+            case COOK:
+                return "Cooking";
+            case BLACKSMITH:
+                return "Smithing";
+            case ALCHEMIST:
+                return "Brewing";
+            case BLASTER:
+                return "Crafting";
+            default:
+                return "Working";
+        }
+    }
+
     // ==================== FOLLOWER MODE ====================
 
     /**
@@ -131,6 +215,11 @@ public class NPCManager {
      * @return WorkerNPC Objekt oder null bei Fehler
      */
     public WorkerNPC spawnWorker(ServerWorld world, BlockPos pos, String viewerName, NPCClass npcClass) {
+        // DEBUG: Zeige aktuellen Stand der Maps
+        LOGGER.info("[DEBUG] spawnWorker aufgerufen für: '{}', workers.size={}, viewerToUUID.size={}",
+            viewerName, workers.size(), viewerToUUID.size());
+        LOGGER.info("[DEBUG] viewerToUUID enthält '{}': {}", viewerName, viewerToUUID.containsKey(viewerName));
+
         // Check 1: Hat Viewer schon gejoint diesen Stream? (Permadeath-Schutz)
         if (hasJoinedThisStream(viewerName)) {
             LOGGER.warn("Viewer {} hat bereits gejoint diesen Stream! (Permadeath)", viewerName);
@@ -139,14 +228,16 @@ public class NPCManager {
 
         // Check 2: Existiert Worker bereits? (INACTIVE oder DEAD)
         WorkerNPC existingWorker = getWorkerByViewerName(viewerName);
+        LOGGER.info("[DEBUG] existingWorker für '{}': {}", viewerName, existingWorker != null ? "GEFUNDEN (State: " + existingWorker.getState() + ")" : "NULL");
         if (existingWorker != null) {
             // Check State
             if (existingWorker.getState() == WorkerNPC.WorkerState.DEAD) {
                 LOGGER.warn("Viewer {} ist tot! Muss warten bis Server-Neustart.", viewerName);
                 return null;  // ❌ Tot = blockiert
             } else if (existingWorker.getState() == WorkerNPC.WorkerState.INACTIVE) {
-                // Reaktivieren! (hat Stats von vorherigem Stream)
-                LOGGER.info("Worker {} ist INACTIVE - reaktiviere mit bestehenden Stats...", viewerName);
+                // Reaktivieren mit neuer Klasse!
+                LOGGER.info("Worker {} ist INACTIVE - reaktiviere mit neuer Klasse {}...", viewerName, npcClass);
+                existingWorker.setNpcClass(npcClass);  // Klasse vor Reaktivierung aktualisieren
                 return reactivateWorker(world, pos, existingWorker);
             }
         }
@@ -194,6 +285,9 @@ public class NPCManager {
 
         // Wende AI an (Tag oder Nacht)
         applyAI(entity, npcClass);
+
+        // Sync DataTracker für Client-Rendering (Nametag)
+        entity.syncFromWorkerNPC(worker);
 
         // Spawn-Effekte
         playSpawnEffects(world, pos, npcClass);
@@ -253,6 +347,9 @@ public class NPCManager {
 
         // Wende AI an (Tag oder Nacht)
         applyAI(entity, worker.getNpcClass());
+
+        // Sync DataTracker für Client-Rendering (Nametag)
+        entity.syncFromWorkerNPC(worker);
 
         // Spawn-Effekte
         playSpawnEffects(world, pos, worker.getNpcClass());
@@ -949,6 +1046,9 @@ public class NPCManager {
         // AI
         applyAI(entity, worker.getNpcClass());
 
+        // Sync DataTracker für Client-Rendering (Nametag)
+        entity.syncFromWorkerNPC(worker);
+
         // Effekte
         world.spawnParticles(ParticleTypes.TOTEM_OF_UNDYING,
             pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5,
@@ -1013,11 +1113,12 @@ public class NPCManager {
     // ==================== CLEANUP ====================
 
     /**
-     * Entfernt ALLE CustomWorkerEntity-Entities aus der Welt (Clean Slate)
+     * Entfernt ALLE CustomWorkerEntity-Entities aus der Welt
+     * Worker-Daten (Level, XP, Stats) bleiben in den Maps erhalten!
      * Wird beim Server-Stop und Player-Disconnect aufgerufen
      */
     public void despawnAllWorkers(MinecraftServer server) {
-        LOGGER.info("Führe 'despawnAllWorkers' aus - Entferne alle NPCs...");
+        LOGGER.info("Führe 'despawnAllWorkers' aus - Entferne alle NPC-Entities...");
 
         if (server == null) return;
 
@@ -1041,17 +1142,25 @@ public class NPCManager {
             }
         }
 
-        // Clear Maps
-        workers.clear();
+        // Setze alle Worker auf INACTIVE (Entities sind weg, aber Daten bleiben!)
+        for (WorkerNPC worker : workers.values()) {
+            if (worker.getState() == WorkerNPC.WorkerState.ACTIVE) {
+                worker.setState(WorkerNPC.WorkerState.INACTIVE);
+            }
+            worker.setEntityUUID(null);  // Entity-Referenz entfernen
+        }
+
+        // Nur entities Map leeren (die Entities existieren nicht mehr)
         entities.clear();
-        viewerToUUID.clear();
-        joinedViewersThisStream.clear(); // Reset Permadeath-Tracking für nächste Session
 
-        // WICHTIG: npcs.json wird NICHT gelöscht (Stats bleiben erhalten),
-        // aber die IN-MEMORY Worker-Liste wird geleert.
-        // Beim nächsten Start/Join werden sie via loadNPCs() wieder geladen (als INACTIVE).
+        // Permadeath-Tracking resetten (nächster Stream = frischer Start)
+        joinedViewersThisStream.clear();
 
-        LOGGER.info("despawnAllWorkers abgeschlossen: {} Entities entfernt", removedCount);
+        // WICHTIG: workers und viewerToUUID NICHT leeren!
+        // So bleiben Level, XP, Stats erhalten und Worker können reaktiviert werden.
+
+        LOGGER.info("despawnAllWorkers abgeschlossen: {} Entities entfernt, {} Worker auf INACTIVE gesetzt",
+            removedCount, workers.size());
     }
 
     /**
@@ -1300,7 +1409,7 @@ public class NPCManager {
                     viewerName, level, xp, kills, damageDealt);
             }
 
-            LOGGER.info("NPCs geladen: {} Workers", workers.size());
+            LOGGER.info("NPCs geladen: {} Workers, viewerToUUID: {}", workers.size(), viewerToUUID.keySet());
         } catch (Exception e) {
             LOGGER.error("Fehler beim Laden der NPCs", e);
         }

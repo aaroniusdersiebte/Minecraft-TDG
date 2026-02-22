@@ -10,12 +10,15 @@ import java.io.File;
 import java.io.FileReader;
 
 /**
- * Liest Stream-Statistiken aus der von Streamerbot geschriebenen JSON-Datei.
- * Diese Daten werden für den nächtlichen Chaos-Check verwendet.
+ * Liest Stream-Statistiken aus JSON-Dateien.
+ * Unterstützt zwei Formate:
+ * 1. chaos-input.json (neu) - von Visualizer geschrieben
+ * 2. stream-stats-input.json (legacy) - von Streamerbot geschrieben
  */
 public class StreamStatsReader {
     private static final Logger LOGGER = LoggerFactory.getLogger("StreamStatsReader");
     private static final String STATS_FILE = "stream-stats-input.json";
+    private static final String CHAOS_INPUT_FILE = "chaos-input.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     // Maximales Alter der Stats in Millisekunden (5 Minuten)
@@ -62,11 +65,105 @@ public class StreamStatsReader {
     }
 
     /**
-     * Liest und parst Stream-Stats aus der JSON-Datei.
+     * Liest Stream-Stats. Versucht zuerst chaos-input.json (neues Format),
+     * dann stream-stats-input.json (Legacy-Format).
      *
-     * @return StreamStats-Objekt oder null wenn Datei fehlt/ungültig
+     * @return StreamStats-Objekt oder null wenn keine Datei gefunden
      */
     public StreamStats readStats() {
+        // Zuerst neues Format versuchen
+        StreamStats stats = readChaosInputStats();
+        if (stats != null) {
+            return stats;
+        }
+
+        // Fallback auf Legacy-Format
+        return readLegacyStats();
+    }
+
+    /**
+     * Liest chaos-input.json (neues flaches Format von Visualizer).
+     * Format:
+     * {
+     *   "duration_hours": 1.5,
+     *   "viewers": 42,
+     *   "chat_speed": 3.5,
+     *   "likes": 15,
+     *   "subs": 2,
+     *   "donations_euros": 5.00,
+     *   "timestamp": "2026-01-17T15:30:00"
+     * }
+     *
+     * @return StreamStats oder null
+     */
+    public StreamStats readChaosInputStats() {
+        File file = new File(CHAOS_INPUT_FILE);
+
+        if (!file.exists()) {
+            return null;
+        }
+
+        try (FileReader reader = new FileReader(file)) {
+            JsonObject root = GSON.fromJson(reader, JsonObject.class);
+
+            if (root == null) {
+                LOGGER.warn("chaos-input.json ist leer oder ungueltig");
+                return null;
+            }
+
+            StreamStats stats = new StreamStats();
+
+            // Flache Felder direkt mappen
+            if (root.has("duration_hours")) {
+                stats.streamDurationHours = root.get("duration_hours").getAsDouble();
+            }
+            if (root.has("viewers")) {
+                stats.viewerCount = root.get("viewers").getAsInt();
+            }
+            if (root.has("chat_speed")) {
+                stats.chatMessagesPerMinute = root.get("chat_speed").getAsDouble();
+            }
+            if (root.has("likes")) {
+                stats.newLikes = root.get("likes").getAsInt();
+            }
+            if (root.has("subs")) {
+                stats.newSubs = root.get("subs").getAsInt();
+            }
+            if (root.has("donations_euros")) {
+                stats.donationsEuros = root.get("donations_euros").getAsDouble();
+            }
+
+            // Timestamp (ISO-String oder Unix-Timestamp)
+            if (root.has("timestamp")) {
+                try {
+                    // Versuche als Long (Unix-Timestamp)
+                    stats.timestamp = root.get("timestamp").getAsLong();
+                } catch (Exception e) {
+                    // ISO-String -> aktuelle Zeit als Fallback
+                    stats.timestamp = System.currentTimeMillis();
+                }
+            } else {
+                stats.timestamp = System.currentTimeMillis();
+            }
+
+            stats.platform = "visualizer";
+            stats.streamer = "stream";
+
+            LOGGER.info("chaos-input.json geladen: {}", stats);
+            return stats;
+
+        } catch (Exception e) {
+            LOGGER.error("Fehler beim Lesen von chaos-input.json", e);
+            return null;
+        }
+    }
+
+    /**
+     * Liest stream-stats-input.json (Legacy-Format von Streamerbot).
+     *
+     * @return StreamStats oder null
+     */
+    public StreamStats readLegacyStats() {
         File file = new File(STATS_FILE);
 
         if (!file.exists()) {
@@ -78,7 +175,7 @@ public class StreamStatsReader {
             JsonObject root = GSON.fromJson(reader, JsonObject.class);
 
             if (root == null) {
-                LOGGER.error("JSON-Datei ist leer oder ungültig");
+                LOGGER.error("JSON-Datei ist leer oder ungueltig");
                 return null;
             }
 
@@ -106,7 +203,7 @@ public class StreamStatsReader {
                 }
             }
 
-            // Volatile Daten (Würfel-Werte)
+            // Volatile Daten (Wuerfel-Werte)
             if (root.has("volatile")) {
                 JsonObject volatile_ = root.getAsJsonObject("volatile");
 
@@ -133,7 +230,7 @@ public class StreamStatsReader {
                 }
             }
 
-            LOGGER.info("Stream-Stats geladen: {}", stats);
+            LOGGER.info("Legacy Stream-Stats geladen: {}", stats);
             return stats;
 
         } catch (Exception e) {
@@ -229,11 +326,20 @@ public class StreamStatsReader {
     }
 
     /**
-     * Prüft ob die Stats-Datei existiert.
+     * Prueft ob eine Stats-Datei existiert (chaos-input.json oder stream-stats-input.json).
      *
-     * @return true wenn Datei existiert
+     * @return true wenn mindestens eine Datei existiert
      */
     public boolean hasStatsFile() {
-        return new File(STATS_FILE).exists();
+        return new File(CHAOS_INPUT_FILE).exists() || new File(STATS_FILE).exists();
+    }
+
+    /**
+     * Prueft ob chaos-input.json existiert (neues Format).
+     *
+     * @return true wenn chaos-input.json existiert
+     */
+    public boolean hasChaosInputFile() {
+        return new File(CHAOS_INPUT_FILE).exists();
     }
 }

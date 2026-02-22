@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.chaosstream.npc.NPCManagerCrashTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-01-05T22:41:12" hostname="DESKTOP-SS4AOA7" time="0.003">
-  <properties/>
-  <testcase name="testGetEntityWithNullKeyReturnsNull()" classname="com.chaosstream.npc.NPCManagerCrashTest" time="0.003"/>
-  <system-out><![CDATA[[23:41:12] [Test worker/INFO]: Keine npcs.json gefunden - starte mit leerem NPC-System
-]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

@@ -16,7 +16,7 @@ public class ClassChangeManager {
     private static ClassChangeManager instance;
     private static final String DATA_FILE = "class-changes.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final long COOLDOWN_DURATION = 60 * 60 * 1000;  // 60 Minuten
+    private static final long COOLDOWN_DURATION = 10 * 60 * 1000;  // 10 Minuten
 
     private final Map<String, Long> cooldowns = new ConcurrentHashMap<>();
 

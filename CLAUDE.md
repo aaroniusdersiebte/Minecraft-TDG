@@ -215,3 +215,83 @@ Goals lesen den Follower-Modus (AGGRESSIVE/DEFENSIVE) **dynamisch** via `updateD
 - **canSee() Check vermeiden** - Verursacht Freeze wenn Target hinter Wand verschwindet
 - **Grace-Period** bei neuen Kämpfen - Verhindert sofortiges Abbrechen bei Distanz-Änderungen
 
+## Visualizer-Integration
+
+### Architektur
+```
+Twitch/YT Chat -> Streamerbot -> Visualizer (Commands + Punkte) -> chaos-commands/*.json -> Minecraft Mod
+                      |
+              chaos-input.json (alle 30s)
+                      |
+              Minecraft Mod (liest bei Nacht fuer Chaos-Berechnung)
+```
+
+### Visualizer-Pfad
+`/home/aaorn/visual/` (WSL) bzw. `C:/Streaming/Code/visual/` (Windows)
+
+### Relevante Visualizer-Dateien
+| Datei | Beschreibung |
+|-------|--------------|
+| `src/modules/MinecraftModule/index.js` | Hauptmodul - Chat-Commands, Level-Up-Polling, Chaos-Export |
+| `src/modules/MinecraftModule/CommandHandler.js` | Verarbeitet !spawn, !class, !upgrade, !points, !revive, !surprise, !support, !push |
+| `src/modules/MinecraftModule/ChaosDataCollector.js` | Sammelt Chaos-Daten (viewers, chat_speed, subs, donations) |
+| `config/modules/MinecraftModule.json` | Modul-Konfiguration (Pfade, Kosten, Klassen) |
+
+### Chat-Commands (via Visualizer)
+| Command | Kosten | Beschreibung |
+|---------|--------|--------------|
+| `!spawn [klasse]` | 0 | Spawnt NPC (optional mit Klasse) |
+| `!class [klasse]` | 0 | Wechselt Klasse des eigenen NPCs |
+| `!upgrade 1/2/3` | 0 | Waehlt Level-Up-Option |
+| `!points` | 0 | Zeigt Punktestand |
+| `!revive [npc]` | 10 | Wiederbelebt NPC |
+| `!surprise` | 10 | Gluecksrad |
+| `!support` | 10 | Temporaerer Iron Golem |
+| `!push [npc]` | 10 | Stat-Boost fuer NPC |
+
+### Kommunikation Visualizer -> Mod
+- **Chat-Nachrichten**: `global.streamerbotClient.sendChatMessage(message, platform)`
+- **Punkte-System**: `global.pointsService.getPoints(username)`, `.subtractPoints(username, amount)`
+- **Commands**: JSON-Dateien in `chaos-commands/` (z.B. `1234567890_spawn_worker.json`)
+
+### Chaos-Input-Format (`chaos-input.json`)
+```json
+{
+  "duration_hours": 1.5,
+  "viewers": 42,
+  "chat_speed": 3.5,
+  "likes": 15,
+  "subs": 2,
+  "donations_euros": 5.00,
+  "timestamp": "2026-01-17T15:30:00"
+}
+```
+
+### Level-Up-Flow
+1. NPC erreicht Level-Up -> `pending-levelups.json` wird geschrieben
+2. Visualizer pollt Datei alle 5 Sekunden
+3. Bei neuem Level-Up: Chat-Nachricht `@User Level Up! Waehle: 1/2/3`
+4. User antwortet mit `!upgrade 1`
+5. Visualizer schreibt `levelup_choice` JSON -> Mod verarbeitet
+
+### pending-levelups.json Format (Mod -> Visualizer)
+```json
+{
+  "pending_levelups": [
+    {
+      "viewer_name": "username",
+      "worker_uuid": "uuid-string",
+      "level": 2,
+      "timestamp": 1234567890123,
+      "expires_at": 1234567890123,
+      "remaining_seconds": 300,
+      "options": [
+        { "option_id": 1, "stat": "STR", "value": 2, "rarity": "COMMON" },
+        { "option_id": 2, "stat": "DEF", "value": 3, "rarity": "RARE" },
+        { "option_id": 3, "stat": "CRIT", "value": 1, "rarity": "EPIC" }
+      ]
+    }
+  ]
+}
+```
+

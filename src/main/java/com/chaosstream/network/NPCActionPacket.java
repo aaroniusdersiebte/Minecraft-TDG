@@ -16,7 +16,8 @@ public class NPCActionPacket {
         FOLLOW,
         UNFOLLOW,
         RESET_AI,
-        CHANGE_CLASS
+        CHANGE_CLASS,
+        HEAL_NPC
     }
 
     public final UUID workerUUID;
