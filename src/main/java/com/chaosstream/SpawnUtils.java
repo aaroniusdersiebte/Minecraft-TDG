@@ -12,6 +12,7 @@ import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 
 import java.util.Random;
@@ -122,15 +123,15 @@ public class SpawnUtils {
     }
 
     private static void applyTier4Enhancements(MobEntity mob) {
-        // Full diamond armor with enchantments
-        if (RANDOM.nextFloat() < 0.7f) {
+        // Diamond armor 40% chance with Prot 1 (was 70% with Prot 2)
+        if (RANDOM.nextFloat() < 0.4f) {
             ItemStack helmet = new ItemStack(Items.DIAMOND_HELMET);
             ItemStack chest = new ItemStack(Items.DIAMOND_CHESTPLATE);
             ItemStack legs = new ItemStack(Items.DIAMOND_LEGGINGS);
             ItemStack boots = new ItemStack(Items.DIAMOND_BOOTS);
 
-            helmet.addEnchantment(Enchantments.PROTECTION, 2);
-            chest.addEnchantment(Enchantments.PROTECTION, 2);
+            helmet.addEnchantment(Enchantments.PROTECTION, 1);
+            chest.addEnchantment(Enchantments.PROTECTION, 1);
 
             mob.equipStack(EquipmentSlot.HEAD, helmet);
             mob.equipStack(EquipmentSlot.CHEST, chest);
@@ -138,74 +139,34 @@ public class SpawnUtils {
             mob.equipStack(EquipmentSlot.FEET, boots);
         }
 
-        // Weapon
-        if (RANDOM.nextFloat() < 0.5f) {
+        // Weapon: Sharp 1, 40% chance (was Sharp 2, 50%)
+        if (RANDOM.nextFloat() < 0.4f) {
             ItemStack sword = new ItemStack(Items.DIAMOND_SWORD);
-            sword.addEnchantment(Enchantments.SHARPNESS, 2);
+            sword.addEnchantment(Enchantments.SHARPNESS, 1);
             mob.equipStack(EquipmentSlot.MAINHAND, sword);
         }
 
-        // Strong effects
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 1, false, false));
+        // Effects: Speed I, Strength I (was Speed II, Strength I)
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 0, false, false));
         mob.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, Integer.MAX_VALUE, 0, false, false));
 
-        // Double HP
+        // 1.5x HP (was 2x)
         if (mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH) != null) {
             mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH)
-                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 2);
+                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 1.5);
             mob.setHealth(mob.getMaxHealth());
         }
     }
 
     private static void applyTier5Enhancements(MobEntity mob) {
-        // Full netherite armor with high enchantments
+        // Netherite armor with Prot 2 (was Prot 4/3)
         ItemStack helmet = new ItemStack(Items.NETHERITE_HELMET);
         ItemStack chest = new ItemStack(Items.NETHERITE_CHESTPLATE);
         ItemStack legs = new ItemStack(Items.NETHERITE_LEGGINGS);
         ItemStack boots = new ItemStack(Items.NETHERITE_BOOTS);
 
-        helmet.addEnchantment(Enchantments.PROTECTION, 4);
-        chest.addEnchantment(Enchantments.PROTECTION, 4);
-        legs.addEnchantment(Enchantments.PROTECTION, 3);
-        boots.addEnchantment(Enchantments.PROTECTION, 3);
-
-        mob.equipStack(EquipmentSlot.HEAD, helmet);
-        mob.equipStack(EquipmentSlot.CHEST, chest);
-        mob.equipStack(EquipmentSlot.LEGS, legs);
-        mob.equipStack(EquipmentSlot.FEET, boots);
-
-        // Netherite sword
-        ItemStack sword = new ItemStack(Items.NETHERITE_SWORD);
-        sword.addEnchantment(Enchantments.SHARPNESS, 4);
-        sword.addEnchantment(Enchantments.FIRE_ASPECT, 2);
-        mob.equipStack(EquipmentSlot.MAINHAND, sword);
-
-        // Max effects
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 2, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, Integer.MAX_VALUE, 1, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, Integer.MAX_VALUE, 1, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.FIRE_RESISTANCE, Integer.MAX_VALUE, 0, false, false));
-
-        // Triple HP
-        if (mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH) != null) {
-            mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH)
-                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 3);
-            mob.setHealth(mob.getMaxHealth());
-        }
-
-        // Set as glowing for dramatic effect
-        mob.setGlowing(true);
-    }
-
-    private static void applyTier6Enhancements(MobEntity mob) {
-        // Netherite armor with Protection III
-        ItemStack helmet = new ItemStack(Items.NETHERITE_HELMET);
-        ItemStack chest = new ItemStack(Items.NETHERITE_CHESTPLATE);
-        ItemStack legs = new ItemStack(Items.NETHERITE_LEGGINGS);
-        ItemStack boots = new ItemStack(Items.NETHERITE_BOOTS);
-
-        helmet.addEnchantment(Enchantments.PROTECTION, 3);
-        chest.addEnchantment(Enchantments.PROTECTION, 3);
+        helmet.addEnchantment(Enchantments.PROTECTION, 2);
+        chest.addEnchantment(Enchantments.PROTECTION, 2);
         legs.addEnchantment(Enchantments.PROTECTION, 2);
         boots.addEnchantment(Enchantments.PROTECTION, 2);
 
@@ -214,33 +175,69 @@ public class SpawnUtils {
         mob.equipStack(EquipmentSlot.LEGS, legs);
         mob.equipStack(EquipmentSlot.FEET, boots);
 
-        // Netherite sword
+        // Netherite sword: Sharp 2, no Fire (was Sharp 4 + Fire 2)
         ItemStack sword = new ItemStack(Items.NETHERITE_SWORD);
-        sword.addEnchantment(Enchantments.SHARPNESS, 3);
+        sword.addEnchantment(Enchantments.SHARPNESS, 2);
         mob.equipStack(EquipmentSlot.MAINHAND, sword);
 
-        // Effects
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 2, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, Integer.MAX_VALUE, 1, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, Integer.MAX_VALUE, 0, false, false));
+        // Effects: Speed I, Strength I (was Speed III, Strength II, Resistance II, Fire Res)
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 0, false, false));
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, Integer.MAX_VALUE, 0, false, false));
 
-        // 3x HP
+        // 2x HP (was 3x)
         if (mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH) != null) {
             mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH)
-                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 3);
+                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 2);
             mob.setHealth(mob.getMaxHealth());
         }
+
+        // Set as glowing for dramatic effect
+        mob.setGlowing(true);
     }
 
-    private static void applyTier7Enhancements(MobEntity mob) {
-        // Full netherite with higher enchants
+    private static void applyTier6Enhancements(MobEntity mob) {
+        // Netherite armor with Prot 2 (was Prot 3/2)
         ItemStack helmet = new ItemStack(Items.NETHERITE_HELMET);
         ItemStack chest = new ItemStack(Items.NETHERITE_CHESTPLATE);
         ItemStack legs = new ItemStack(Items.NETHERITE_LEGGINGS);
         ItemStack boots = new ItemStack(Items.NETHERITE_BOOTS);
 
-        helmet.addEnchantment(Enchantments.PROTECTION, 4);
-        chest.addEnchantment(Enchantments.PROTECTION, 4);
+        helmet.addEnchantment(Enchantments.PROTECTION, 2);
+        chest.addEnchantment(Enchantments.PROTECTION, 2);
+        legs.addEnchantment(Enchantments.PROTECTION, 2);
+        boots.addEnchantment(Enchantments.PROTECTION, 2);
+
+        mob.equipStack(EquipmentSlot.HEAD, helmet);
+        mob.equipStack(EquipmentSlot.CHEST, chest);
+        mob.equipStack(EquipmentSlot.LEGS, legs);
+        mob.equipStack(EquipmentSlot.FEET, boots);
+
+        // Netherite sword: Sharp 2 (was Sharp 3)
+        ItemStack sword = new ItemStack(Items.NETHERITE_SWORD);
+        sword.addEnchantment(Enchantments.SHARPNESS, 2);
+        mob.equipStack(EquipmentSlot.MAINHAND, sword);
+
+        // Effects: Speed I, Strength I (was Speed III, Strength II, Resistance I)
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 0, false, false));
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, Integer.MAX_VALUE, 0, false, false));
+
+        // 2x HP (was 3x)
+        if (mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH) != null) {
+            mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH)
+                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 2);
+            mob.setHealth(mob.getMaxHealth());
+        }
+    }
+
+    private static void applyTier7Enhancements(MobEntity mob) {
+        // Netherite with Prot 3 (was Prot 4/3)
+        ItemStack helmet = new ItemStack(Items.NETHERITE_HELMET);
+        ItemStack chest = new ItemStack(Items.NETHERITE_CHESTPLATE);
+        ItemStack legs = new ItemStack(Items.NETHERITE_LEGGINGS);
+        ItemStack boots = new ItemStack(Items.NETHERITE_BOOTS);
+
+        helmet.addEnchantment(Enchantments.PROTECTION, 3);
+        chest.addEnchantment(Enchantments.PROTECTION, 3);
         legs.addEnchantment(Enchantments.PROTECTION, 3);
         boots.addEnchantment(Enchantments.PROTECTION, 3);
 
@@ -249,23 +246,20 @@ public class SpawnUtils {
         mob.equipStack(EquipmentSlot.LEGS, legs);
         mob.equipStack(EquipmentSlot.FEET, boots);
 
-        // Netherite sword with fire
+        // Netherite sword: Sharp 3, no Fire (was Sharp 4 + Fire 1)
         ItemStack sword = new ItemStack(Items.NETHERITE_SWORD);
-        sword.addEnchantment(Enchantments.SHARPNESS, 4);
-        sword.addEnchantment(Enchantments.FIRE_ASPECT, 1);
+        sword.addEnchantment(Enchantments.SHARPNESS, 3);
         mob.equipStack(EquipmentSlot.MAINHAND, sword);
 
-        // Effects + Regen + Fire Res
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 2, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, Integer.MAX_VALUE, 1, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, Integer.MAX_VALUE, 1, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, Integer.MAX_VALUE, 0, false, false));
+        // Effects: Speed II, Strength I, Fire Res (was Speed III, Str II, Res II, Regen, Fire Res)
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 1, false, false));
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, Integer.MAX_VALUE, 0, false, false));
         mob.addStatusEffect(new StatusEffectInstance(StatusEffects.FIRE_RESISTANCE, Integer.MAX_VALUE, 0, false, false));
 
-        // 3.5x HP
+        // 2.5x HP (was 3.5x)
         if (mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH) != null) {
             mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH)
-                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 3.5);
+                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 2.5);
             mob.setHealth(mob.getMaxHealth());
         }
     }
@@ -293,17 +287,15 @@ public class SpawnUtils {
         sword.addEnchantment(Enchantments.FIRE_ASPECT, 2);
         mob.equipStack(EquipmentSlot.MAINHAND, sword);
 
-        // Max effects
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 2, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, Integer.MAX_VALUE, 2, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, Integer.MAX_VALUE, 1, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, Integer.MAX_VALUE, 0, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.FIRE_RESISTANCE, Integer.MAX_VALUE, 0, false, false));
+        // Effects: Speed II, Strength II, Resistance I (was Speed III, Str III, Res II, Regen, Fire Res)
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 1, false, false));
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, Integer.MAX_VALUE, 1, false, false));
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, Integer.MAX_VALUE, 0, false, false));
 
-        // 4x HP
+        // 3x HP (was 4x)
         if (mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH) != null) {
             mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH)
-                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 4);
+                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 3);
             mob.setHealth(mob.getMaxHealth());
         }
     }
@@ -332,18 +324,16 @@ public class SpawnUtils {
         sword.addEnchantment(Enchantments.KNOCKBACK, 2);
         mob.equipStack(EquipmentSlot.MAINHAND, sword);
 
-        // All max effects + Absorption
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 2, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, Integer.MAX_VALUE, 2, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, Integer.MAX_VALUE, 2, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, Integer.MAX_VALUE, 1, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.FIRE_RESISTANCE, Integer.MAX_VALUE, 0, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, Integer.MAX_VALUE, 3, false, false));
+        // Effects: Speed II, Strength II, Resistance I, Regen I (was Speed III, Str III, Res III, Regen II, Fire Res, Absorption IV)
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 1, false, false));
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, Integer.MAX_VALUE, 1, false, false));
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, Integer.MAX_VALUE, 0, false, false));
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, Integer.MAX_VALUE, 0, false, false));
 
-        // 4.5x HP + Glowing
+        // 3.5x HP (was 4.5x) + Glowing
         if (mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH) != null) {
             mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH)
-                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 4.5);
+                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 3.5);
             mob.setHealth(mob.getMaxHealth());
         }
         mob.setGlowing(true);
@@ -377,20 +367,48 @@ public class SpawnUtils {
         sword.addEnchantment(Enchantments.SWEEPING, 3);
         mob.equipStack(EquipmentSlot.MAINHAND, sword);
 
-        // ALL EFFECTS MAXED
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 3, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, Integer.MAX_VALUE, 2, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, Integer.MAX_VALUE, 2, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, Integer.MAX_VALUE, 2, false, false));
+        // Effects: Speed II, Strength II, Resistance II, Regen I, Fire Res (was Speed IV, Str III, Res III, Regen III, Fire Res, Absorption V)
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, Integer.MAX_VALUE, 1, false, false));
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, Integer.MAX_VALUE, 1, false, false));
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, Integer.MAX_VALUE, 1, false, false));
+        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, Integer.MAX_VALUE, 0, false, false));
         mob.addStatusEffect(new StatusEffectInstance(StatusEffects.FIRE_RESISTANCE, Integer.MAX_VALUE, 0, false, false));
-        mob.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, Integer.MAX_VALUE, 4, false, false));
 
-        // 5x HP + Always Glowing
+        // 4x HP (was 5x) + Always Glowing
         if (mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH) != null) {
             mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH)
-                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 5);
+                .setBaseValue(mob.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).getBaseValue() * 4);
             mob.setHealth(mob.getMaxHealth());
         }
         mob.setGlowing(true);
+    }
+
+    /**
+     * Spawnt einen Boss-Mob (Wither Skeleton) mit Tier 10 Enhancements und Custom Name.
+     * Gibt die gespawnte Entity zurück für BossBar-Tracking.
+     */
+    public static MobEntity spawnBossMob(ServerWorld world, BlockPos pos) {
+        MobEntity mob = (MobEntity) EntityType.WITHER_SKELETON.create(world);
+        if (mob == null) return null;
+
+        mob.refreshPositionAndAngles(pos, 0, 0);
+        mob.initialize(world, world.getLocalDifficulty(pos), SpawnReason.NATURAL, null, null);
+
+        // Custom Name
+        mob.setCustomName(Text.literal("§4§l⚡ CHAOS WARDEN ⚡"));
+        mob.setCustomNameVisible(true);
+
+        // Tower Defense AI
+        VillageManager villageManager = ChaosMod.getVillageManager();
+        if (villageManager != null && villageManager.hasVillageCore()) {
+            BlockPos corePos = villageManager.getVillageCorePos();
+            mob.goalSelector.add(1, new AttackVillageCoreGoal(mob, corePos));
+        }
+
+        // Apply Tier 10 enhancements (already nerfed)
+        applyTier10Enhancements(mob);
+
+        world.spawnEntity(mob);
+        return mob;
     }
 }

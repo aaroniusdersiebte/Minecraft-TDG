@@ -8,6 +8,11 @@ import com.chaosstream.economy.TheoreticalFlowCalculator;
 import com.chaosstream.economy.WorkplaceManager;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
+import com.chaosstream.player.PendingPlayerLevelUp;
+import com.chaosstream.player.PlayerLevelUpOption;
+import com.chaosstream.player.PlayerStat;
+import com.chaosstream.player.PlayerStatContainer;
+import com.chaosstream.player.PlayerStatsManager;
 import com.chaosstream.revival.RevivalManager;
 import com.chaosstream.revival.RevivalQueue;
 import io.netty.buffer.Unpooled;
@@ -114,6 +119,20 @@ public class NetworkHandler {
                         WorkerNPC worker = NPCManager.getInstance().getWorkerByUUID(packet.workerUUID);
                         if (worker != null) {
                             sendOpenNPCScreenPacket(player, worker);
+                        }
+                    });
+                }
+        );
+
+        // Handler für Spieler-Upgrade-Choice (C2S)
+        ServerPlayNetworking.registerGlobalReceiver(
+                PlayerUpgradeChoicePacket.ID,
+                (server, player, handler, buf, responseSender) -> {
+                    PlayerUpgradeChoicePacket packet = PlayerUpgradeChoicePacket.read(buf);
+                    server.execute(() -> {
+                        boolean success = PlayerStatsManager.getInstance().processLevelUpChoice(player, packet.choice);
+                        if (success) {
+                            sendPlayerStatsToClient(player);
                         }
                     });
                 }
@@ -469,6 +488,19 @@ public class NetworkHandler {
     // ===== HUD-FEATURE PACKETS =====
 
     /**
+     * Sendet Speed-Modus-Status an alle Spieler (für SpeedMeterOverlay)
+     */
+    public static void sendSpeedModeToAllClients(net.minecraft.server.MinecraftServer server,
+                                                  boolean enabled, int level, double chatSpeed, double baseline) {
+        SpeedModePacket packet = new SpeedModePacket(enabled, level, chatSpeed, baseline);
+        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+            packet.write(buf);
+            ServerPlayNetworking.send(player, SpeedModePacket.ID, buf);
+        }
+    }
+
+    /**
      * Sendet Chaos-Faktor an alle Spieler (für Shopping List Display)
      */
     public static void sendChaosFactorToAllClients(net.minecraft.server.MinecraftServer server, ChaosFactorPacket packet) {
@@ -666,6 +698,57 @@ public class NetworkHandler {
 
         } catch (Exception e) {
             LOGGER.error("Fehler bei NPC-Action für Worker {}", packet.workerUUID, e);
+        }
+    }
+
+    // ===== PLAYER STATS =====
+
+    /**
+     * Sendet Spieler-Stats (XP, Level, Stats, PendingLevelUp) an Client
+     */
+    public static void sendPlayerStatsToClient(ServerPlayerEntity player) {
+        try {
+            PlayerStatsManager manager = PlayerStatsManager.getInstance();
+            PlayerStatsManager.PlayerData data = manager.getPlayerData(player.getUuid());
+
+            int xp = 0;
+            int xpForNextLevel = PlayerStatsManager.getXPForNextLevel(1);
+            int level = 1;
+            Map<PlayerStat, Integer> stats = new EnumMap<>(PlayerStat.class);
+
+            if (data != null) {
+                xp = data.xp;
+                level = data.level;
+                xpForNextLevel = PlayerStatsManager.getXPForNextLevel(level);
+                stats = data.stats.getAllStats();
+            }
+
+            boolean hasPending = manager.hasPendingLevelUp(player.getUuid());
+            List<PlayerStatsPacket.PlayerLevelUpOptionData> optionData = new ArrayList<>();
+
+            if (hasPending) {
+                PendingPlayerLevelUp pending = manager.getPendingLevelUp(player.getUuid());
+                if (pending != null) {
+                    for (PlayerLevelUpOption opt : pending.getOptions()) {
+                        optionData.add(new PlayerStatsPacket.PlayerLevelUpOptionData(
+                            opt.getOptionId(),
+                            opt.getStat().getDisplayName(),
+                            opt.getRarity().name(),
+                            opt.getRarity().getColorCode(),
+                            opt.getValue(),
+                            opt.getDisplayString()
+                        ));
+                    }
+                }
+            }
+
+            PlayerStatsPacket packet = new PlayerStatsPacket(xp, xpForNextLevel, level, stats, hasPending, optionData);
+            PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+            packet.write(buf);
+            ServerPlayNetworking.send(player, PlayerStatsPacket.ID, buf);
+
+        } catch (Exception e) {
+            LOGGER.error("Fehler beim Senden der Player-Stats an {}", player.getName().getString(), e);
         }
     }
 

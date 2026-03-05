@@ -132,6 +132,11 @@ public class ChaosCheckManager {
      * @param server MinecraftServer
      */
     public void startChaosCheck(MinecraftServer server) {
+        if (!ChaosSettingsManager.getInstance().isWavesEnabled()) {
+            LOGGER.info("Chaos-Check übersprungen - Waves deaktiviert.");
+            return;
+        }
+
         if (checkInProgress) {
             LOGGER.warn("Chaos-Check bereits in Bearbeitung!");
             return;

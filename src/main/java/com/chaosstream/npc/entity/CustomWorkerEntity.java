@@ -1,5 +1,7 @@
 package com.chaosstream.npc.entity;
 
+import com.chaosstream.ChaosMod;
+import com.chaosstream.VillageManager;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
 import com.chaosstream.network.NetworkHandler;
@@ -8,6 +10,7 @@ import net.minecraft.entity.ai.pathing.MobNavigation;
 import net.minecraft.entity.attribute.DefaultAttributeContainer;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.damage.DamageSource;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.entity.data.DataTracker;
 import net.minecraft.entity.data.TrackedData;
 import net.minecraft.entity.data.TrackedDataHandlerRegistry;
@@ -80,6 +83,15 @@ public class CustomWorkerEntity extends PathAwareEntity {
      */
     @Override
     public boolean damage(DamageSource source, float amount) {
+        // Core-Aura: 25% Damage Reduction innerhalb 10 Blöcken vom Village Core
+        VillageManager villageManager = ChaosMod.getVillageManager();
+        if (villageManager != null && villageManager.hasVillageCore()) {
+            BlockPos corePos = villageManager.getVillageCorePos();
+            if (this.squaredDistanceTo(corePos.getX() + 0.5, corePos.getY() + 0.5, corePos.getZ() + 0.5) <= 100.0) {
+                amount *= 0.75f;
+            }
+        }
+
         boolean result = super.damage(source, amount);
 
         // Tracke Schadens-Tick für Combat-Delay

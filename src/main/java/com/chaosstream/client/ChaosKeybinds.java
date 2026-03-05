@@ -1,5 +1,7 @@
 package com.chaosstream.client;
 
+import com.chaosstream.client.hud.PlayerXPOverlay;
+import com.chaosstream.client.screen.PlayerUpgradeScreen;
 import com.chaosstream.network.*;
 import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -17,6 +19,7 @@ public class ChaosKeybinds {
 
     private static KeyBinding toggleFollowerModeKey;
     private static KeyBinding openVillageTerminalKey;
+    private static KeyBinding openPlayerUpgradesKey;
 
     /**
      * Registriert alle Keybinds
@@ -38,6 +41,14 @@ public class ChaosKeybinds {
                 "category.chaosstream"
         ));
 
+        // Player Upgrades Keybind (L-Taste)
+        openPlayerUpgradesKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.chaosstream.player_upgrades",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_L,
+                "category.chaosstream"
+        ));
+
         // Client Tick Event - prüft Keybinds
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             // Wechsle Follower-Modus
@@ -51,6 +62,16 @@ public class ChaosKeybinds {
             while (openVillageTerminalKey.wasPressed()) {
                 if (client.player != null) {
                     client.setScreen(new VillageTerminalScreen());
+                }
+            }
+
+            // Player Upgrades öffnen (L)
+            while (openPlayerUpgradesKey.wasPressed()) {
+                if (client.player != null) {
+                    PlayerStatsPacket cachedData = PlayerXPOverlay.getInstance().getCachedPacket();
+                    if (cachedData != null) {
+                        client.setScreen(new PlayerUpgradeScreen(cachedData));
+                    }
                 }
             }
         });

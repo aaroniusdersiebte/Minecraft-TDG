@@ -2,7 +2,9 @@ package com.chaosstream.client;
 
 import com.chaosstream.client.hud.ChaosListOverlay;
 import com.chaosstream.client.hud.FollowerModeIndicator;
+import com.chaosstream.client.hud.PlayerXPOverlay;
 import com.chaosstream.client.hud.ResourceFlowOverlay;
+import com.chaosstream.client.hud.SpeedMeterOverlay;
 import com.chaosstream.client.hud.ViewerEventOverlay;
 import com.chaosstream.client.hud.SurpriseWheelOverlay;
 import com.chaosstream.client.render.CustomWorkerRenderer;
@@ -44,11 +46,17 @@ public class ChaosClient implements ClientModInitializer {
 
         // Registriere HUD-Render-Callbacks für Overlays
         HudRenderCallback.EVENT.register((drawContext, tickDelta) -> {
+            // Speed-Meter (oben links, nur wenn Speed-Modus aktiv)
+            SpeedMeterOverlay.getInstance().render(drawContext, tickDelta);
+
             // Chaos Shopping List (rechts)
             ChaosListOverlay.getInstance().render(drawContext, tickDelta);
 
             // Follower Mode Icon (oben links)
             FollowerModeIndicator.getInstance().render(drawContext, tickDelta);
+
+            // Player XP-Leiste (unter FollowerModeIndicator)
+            PlayerXPOverlay.getInstance().render(drawContext, tickDelta);
 
             // Resource-Flow Overlay (F1, zentriert)
             ResourceFlowOverlay.getInstance().render(drawContext, tickDelta);

@@ -3,6 +3,8 @@ package com.chaosstream.client;
 import com.chaosstream.client.hud.ChaosListOverlay;
 import com.chaosstream.client.hud.FollowerModeIndicator;
 import com.chaosstream.client.hud.NPCDetailData;
+import com.chaosstream.client.hud.PlayerXPOverlay;
+import com.chaosstream.client.hud.SpeedMeterOverlay;
 import com.chaosstream.client.hud.ViewerEventOverlay;
 import com.chaosstream.network.EconomyDataPacket;
 import com.chaosstream.network.ChaosDataPacket;
@@ -10,12 +12,14 @@ import com.chaosstream.network.ChaosFactorPacket;
 import com.chaosstream.network.FollowerModePacket;
 import com.chaosstream.network.NPCActionPacket;
 import com.chaosstream.network.OpenNPCScreenPacket;
+import com.chaosstream.network.PlayerStatsPacket;
 import com.chaosstream.network.VillageDataPacket;
 import com.chaosstream.network.FollowNPCPacket;
 import com.chaosstream.network.ResourceFlowDataPacket;
 import com.chaosstream.network.RequestResourceFlowPacket;
 import com.chaosstream.network.RequestEconomyDataPacket;
 import com.chaosstream.network.RequestNPCDetailPacket;
+import com.chaosstream.network.SpeedModePacket;
 import com.chaosstream.network.ViewerEventPacket;
 import com.chaosstream.network.SurpriseAnimationPacket;
 import com.chaosstream.client.hud.SurpriseWheelOverlay;
@@ -77,6 +81,16 @@ public class ClientNetworkHandler {
                 client.execute(() -> {
                     updateGuiWithVillageData(client, packet);
                 });
+            }
+        );
+
+        // Speed-Modus Receiver (für SpeedMeterOverlay)
+        ClientPlayNetworking.registerGlobalReceiver(
+            SpeedModePacket.ID,
+            (client, handler, buf, responseSender) -> {
+                SpeedModePacket packet = SpeedModePacket.read(buf);
+                client.execute(() -> SpeedMeterOverlay.getInstance()
+                    .update(packet.enabled, packet.level, packet.chatSpeed, packet.baseline));
             }
         );
 
@@ -151,6 +165,21 @@ public class ClientNetworkHandler {
                     );
                     LOGGER.debug("Surprise-Animation gestartet: {} -> Index {}",
                         packet.viewerName, packet.resultIndex);
+                });
+            }
+        );
+
+        // Player-Stats Receiver (XP-Leiste + Upgrade-Screen)
+        ClientPlayNetworking.registerGlobalReceiver(
+            PlayerStatsPacket.ID,
+            (client, handler, buf, responseSender) -> {
+                PlayerStatsPacket packet = PlayerStatsPacket.read(buf);
+                client.execute(() -> {
+                    PlayerXPOverlay.getInstance().update(packet);
+                    // Upgrade-Screen live aktualisieren wenn offen
+                    if (client.currentScreen instanceof com.chaosstream.client.screen.PlayerUpgradeScreen) {
+                        client.setScreen(new com.chaosstream.client.screen.PlayerUpgradeScreen(packet));
+                    }
                 });
             }
         );

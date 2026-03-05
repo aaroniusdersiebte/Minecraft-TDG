@@ -1,12 +1,15 @@
 package com.chaosstream;
 
+import com.chaosstream.network.NetworkHandler;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 
 import net.minecraft.command.CommandRegistryAccess;
 import net.minecraft.entity.EntityType;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -86,6 +89,21 @@ public class CommandHandler {
             .then(CommandManager.literal("follower_inventory")
                 .then(CommandManager.argument("viewer_name", StringArgumentType.string())
                     .executes(CommandHandler::followerInventory)))
+            .then(CommandManager.literal("waves")
+                .then(CommandManager.literal("on")
+                    .executes(ctx -> setWaves(ctx, true)))
+                .then(CommandManager.literal("off")
+                    .executes(ctx -> setWaves(ctx, false))))
+            .then(CommandManager.literal("speed")
+                .then(CommandManager.literal("on")
+                    .executes(ctx -> setSpeed(ctx, true)))
+                .then(CommandManager.literal("off")
+                    .executes(ctx -> setSpeed(ctx, false)))
+                .then(CommandManager.literal("baseline")
+                    .then(CommandManager.argument("value", DoubleArgumentType.doubleArg(0.1, 10000.0))
+                        .executes(CommandHandler::setSpeedBaseline)))
+                .then(CommandManager.literal("status")
+                    .executes(CommandHandler::speedStatus)))
         );
     }
 
@@ -838,5 +856,79 @@ public class CommandHandler {
             ChaosMod.LOGGER.error("Error showing follower inventory", e);
             return 0;
         }
+    }
+
+    private static int setWaves(CommandContext<ServerCommandSource> context, boolean enabled) {
+        ChaosSettingsManager settings = ChaosSettingsManager.getInstance();
+        settings.setWavesEnabled(enabled);
+
+        String status = enabled ? "§aAKTIVIERT" : "§cDEAKTIVIERT";
+        context.getSource().sendFeedback(
+            () -> Text.literal("§e[Chaos] Waves " + (enabled ? "§aAKTIVIERT" : "§cDEAKTIVIERT") + "§e."),
+            true
+        );
+        return 1;
+    }
+
+    private static int setSpeed(CommandContext<ServerCommandSource> context, boolean enabled) {
+        ChaosSettingsManager settings = ChaosSettingsManager.getInstance();
+        settings.setSpeedModeEnabled(enabled);
+        TickRateManager tickRate = TickRateManager.getInstance();
+        tickRate.setEnabled(enabled);
+
+        MinecraftServer srv = context.getSource().getServer();
+        if (!enabled) {
+            if (srv != null) tickRate.removeAllEffects(srv);
+        }
+        // HUD sofort aktualisieren
+        if (srv != null) {
+            NetworkHandler.sendSpeedModeToAllClients(srv, enabled, tickRate.getCurrentLevel(),
+                tickRate.getLastChatSpeed(), settings.getSpeedBaseline());
+        }
+
+        double baseline = settings.getSpeedBaseline();
+        context.getSource().sendFeedback(
+            () -> Text.literal("§e[Speed] " + (enabled ? "§aAKTIVIERT" : "§cDEAKTIVIERT")
+                + "§e  |  Baseline: §f" + String.format("%.1f", baseline) + "/min"
+                + (enabled ? "  §7→ /chaos speed baseline <zahl> zum Anpassen" : "")),
+            true
+        );
+        return 1;
+    }
+
+    private static int setSpeedBaseline(CommandContext<ServerCommandSource> context) {
+        double value = DoubleArgumentType.getDouble(context, "value");
+        ChaosSettingsManager.getInstance().setSpeedBaseline(value);
+
+        context.getSource().sendFeedback(
+            () -> Text.literal("§e[Speed] Baseline gesetzt: §f" + String.format("%.1f", value) + "/min\n"
+                + "§7  Stufe 4 (Normal) = " + String.format("%.1f", value * 0.9) + "–" + String.format("%.1f", value * 1.1) + "/min\n"
+                + "§a  Stufe 5 (Aktiv)  = " + String.format("%.1f", value * 1.1) + "–" + String.format("%.1f", value * 1.6) + "/min\n"
+                + "§6  Stufe 6 (Hype)   = " + String.format("%.1f", value * 1.6) + "–" + String.format("%.1f", value * 2.5) + "/min\n"
+                + "§c  Stufe 7 (CHAOS)  = §l>" + String.format("%.1f", value * 2.5) + "/min"),
+            false
+        );
+        return 1;
+    }
+
+    private static int speedStatus(CommandContext<ServerCommandSource> context) {
+        TickRateManager tm = TickRateManager.getInstance();
+        ChaosSettingsManager settings = ChaosSettingsManager.getInstance();
+        double baseline = settings.getSpeedBaseline();
+        double chatSpeed = tm.getLastChatSpeed();
+        int level = tm.getCurrentLevel();
+        int ratioPercent = baseline > 0 ? (int)((chatSpeed / baseline) * 100) : 0;
+
+        String enabledStr = tm.isEnabled() ? "§aAN" : "§cAUS";
+        context.getSource().sendFeedback(
+            () -> Text.literal(
+                "§e§l[Speed-Modus] " + enabledStr + "\n"
+                + "§7  Baseline : §f" + String.format("%.1f", baseline) + " /min\n"
+                + "§7  Chat     : §f" + String.format("%.1f", chatSpeed) + " /min §7(" + ratioPercent + "% von Baseline)\n"
+                + "§7  Stufe    : §f" + level + "/7 §r" + tm.getLevelLabel(level) + "\n"
+                + "§7  Schwellen: §8<25% | 25–60% | 60–90% | §f90–110% §8| 110–160% | 160–250% | >250%"),
+            false
+        );
+        return 1;
     }
 }

@@ -5,6 +5,7 @@ import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
 import com.chaosstream.economy.ResourceManager;
 import com.chaosstream.economy.WorkplaceManager;
+import com.chaosstream.player.PlayerStatsManager;
 import com.chaosstream.revival.RevivalManager;
 import com.chaosstream.viewer.ViewerEventManager;
 import com.chaosstream.viewer.SurpriseEventManager;
@@ -16,6 +17,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.passive.VillagerEntity;
 import net.minecraft.entity.mob.HostileEntity;
 import net.minecraft.entity.damage.DamageSource;
@@ -70,6 +72,9 @@ public class ChaosMod implements ModInitializer {
         scoreboardManager = new ScoreboardManager();
         wallBlueprintManager = WallBlueprintManager.getInstance();
 
+        // Initialize Player-Level-System
+        PlayerStatsManager.getInstance().init();
+
         // Initialize Economy-Systeme
         npcManager = NPCManager.getInstance();
         resourceManager = ResourceManager.getInstance();
@@ -86,6 +91,10 @@ public class ChaosMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register(CommandHandler::register);
 
         // Register server lifecycle events
+        // Initialisiere Settings + Speed-System beim Mod-Start
+        ChaosSettingsManager.getInstance();
+        TickRateManager.getInstance().setEnabled(ChaosSettingsManager.getInstance().isSpeedModeEnabled());
+
         ServerLifecycleEvents.SERVER_STARTED.register(serverInstance -> {
             LOGGER.info("Server started - Starting file watcher...");
             server = serverInstance;  // Speichere Server-Referenz für globalen Zugriff
@@ -133,6 +142,16 @@ public class ChaosMod implements ModInitializer {
 
             // Server-Referenz zurücksetzen
             server = null;
+        });
+
+        // Player-Join: Attribute wiederherstellen + Stats an Client senden
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register((handler, sender, joinServer) -> {
+            net.minecraft.server.network.ServerPlayerEntity joinPlayer = handler.player;
+            // Verzögert ausführen (Spieler muss vollständig geladen sein)
+            joinServer.execute(() -> {
+                PlayerStatsManager.getInstance().onPlayerJoin(joinPlayer);
+                NetworkHandler.sendPlayerStatsToClient(joinPlayer);
+            });
         });
 
         // Register player disconnect event (Follower-System & Full Cleanup)
@@ -193,16 +212,46 @@ public class ChaosMod implements ModInitializer {
             // NPC Partikel-Effekte
             com.chaosstream.util.ParticleEffectManager.getInstance().tick(tickServer);
 
+            // Player-Level-System Tick (REGEN + Cleanup)
+            PlayerStatsManager.getInstance().tick(tickServer);
+
             // Export stats for OBS
             statsManager.exportStatsToJson(tickServer);
+
+            // Speed-Modus-Update alle 200 Ticks (10s): Effekte erneuern + Level prüfen
+            if (tickServer.getTicks() % 200 == 0 && TickRateManager.getInstance().isEnabled()) {
+                StreamStatsReader.StreamStats stats = StreamStatsReader.getInstance().readStats();
+                if (stats != null) {
+                    TickRateManager.getInstance().updateFromChatSpeed(stats.chatMessagesPerMinute, tickServer);
+                } else {
+                    TickRateManager.getInstance().applyEffects(tickServer);
+                }
+            }
         });
 
-        // Register NPC Death-Tracking
+        // Register NPC Death-Tracking + Player XP/Death-Reset
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
+            // NPC-Tod
             if (entity instanceof com.chaosstream.npc.entity.CustomWorkerEntity worker) {
                 WorkerNPC npc = npcManager.getWorkerByEntityUUID(worker.getUuid());
                 if (npc != null) {
                     npcManager.onNPCDeath(worker.getUuid(), (ServerWorld) worker.getWorld());
+                }
+            }
+
+            // Spieler-Tod → Level-Reset
+            if (entity instanceof net.minecraft.server.network.ServerPlayerEntity deadPlayer) {
+                PlayerStatsManager.getInstance().resetOnDeath(deadPlayer);
+                NetworkHandler.sendPlayerStatsToClient(deadPlayer);
+            }
+
+            // Monster-Kill → XP für angreifenden Spieler
+            if (entity instanceof HostileEntity && !(entity instanceof net.minecraft.server.network.ServerPlayerEntity)) {
+                net.minecraft.entity.Entity attacker = damageSource.getAttacker();
+                if (attacker instanceof net.minecraft.server.network.ServerPlayerEntity killer) {
+                    int xp = PlayerStatsManager.calcXPFromMaxHealth(((LivingEntity) entity).getMaxHealth());
+                    PlayerStatsManager.getInstance().awardXP(killer, xp);
+                    NetworkHandler.sendPlayerStatsToClient(killer);
                 }
             }
         });

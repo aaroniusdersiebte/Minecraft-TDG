@@ -66,11 +66,14 @@ public class WaveManager {
     private CommandBossBar coreHPBossBar = null;
     private int coreCheckTimer = 0;
 
-    // Reinforcement system
+    // Reinforcement system (nerfed: 90s interval, 1-2 mobs)
     private long lastReinforcementTick = 0;
-    private static final int REINFORCEMENT_INTERVAL = 900; // 45 seconds
-    private static final int REINFORCEMENT_MIN = 2;
-    private static final int REINFORCEMENT_MAX = 4;
+    private static final int REINFORCEMENT_INTERVAL = 1800; // 90 seconds (was 45s)
+    private static final int REINFORCEMENT_MIN = 1;  // was 2
+    private static final int REINFORCEMENT_MAX = 2;  // was 4
+
+    // Boss tracking (Wave 5)
+    private Map<UUID, CommandBossBar> bossMobBars = new HashMap<>();
 
     // Creeper limit
     private int creepersSpawnedTonight = 0;
@@ -86,6 +89,14 @@ public class WaveManager {
     };
 
     public void onServerTick(MinecraftServer server, ChaosManager chaosManager) {
+        // Waves deaktiviert: aktive Welle zurücksetzen und abbrechen
+        if (!ChaosSettingsManager.getInstance().isWavesEnabled()) {
+            if (currentPhase != WavePhase.INACTIVE) {
+                resetWaves(server);
+            }
+            return;
+        }
+
         for (ServerWorld world : server.getWorlds()) {
             if (world.getRegistryKey() != ServerWorld.OVERWORLD) continue;
 
@@ -230,12 +241,16 @@ public class WaveManager {
                 break;
 
             case WAVE_5:
-                if (ticksSincePhaseStart >= 100) {
+                // Update Boss-HP-Bars jede Sekunde
+                if (currentTick % 20 == 0) {
+                    updateBossMobBars(world);
+                }
+                // Wave 5 endet erst wenn alle Bosse tot sind (oder nach 5 Min Timeout)
+                if (bossMobBars.isEmpty() || ticksSincePhaseStart >= 6000) {
+                    cleanupBossMobBars();
                     currentPhase = WavePhase.FINISHED;
                     clearBossBars();
                     phaseStartTick = currentTick;
-
-                    // HINWEIS: XP-System existiert im neuen Economy-System nicht mehr
                 }
                 break;
         }
@@ -312,6 +327,12 @@ public class WaveManager {
             player.sendMessage(Text.literal(waveColor + "§l⚔ " + waveName + " WAVE SPAWNING! ⚔"), false);
         }
 
+        // Wave 5: Boss-Spawn statt Mob-Schwarm
+        if (waveNumber == 5) {
+            spawnBossWave(world, players);
+            return;
+        }
+
         // Calculate tier based on chaos level and wave number
         int mobTier = calculateMobTier(waveNumber, chaosLevel);
 
@@ -327,6 +348,44 @@ public class WaveManager {
 
             // Play wave spawn sound at each location
             SoundEffects.playWaveSpawnSound(world, loc.pos, waveNumber);
+        }
+    }
+
+    /**
+     * Spawnt 1 Boss (CHAOS WARDEN) pro Spawn-Location mit individueller BossBar
+     */
+    private void spawnBossWave(ServerWorld world, List<ServerPlayerEntity> players) {
+        bossMobBars.clear();
+        int bossIndex = 0;
+
+        for (SpawnLocation loc : spawnLocations) {
+            bossIndex++;
+            MobEntity boss = SpawnUtils.spawnBossMob(world, loc.pos);
+            if (boss != null) {
+                // BossBar für diesen Boss erstellen
+                Identifier barId = new Identifier("chaosstream", "boss_" + boss.getUuid().toString().substring(0, 8));
+                CommandBossBar bossBar = new CommandBossBar(barId,
+                    Text.literal("§4§l⚡ CHAOS WARDEN #" + bossIndex + " ⚡"));
+                bossBar.setColor(BossBar.Color.RED);
+                bossBar.setStyle(BossBar.Style.PROGRESS);
+                bossBar.setPercent(1.0f);
+
+                // Alle Spieler zur BossBar hinzufügen
+                for (ServerPlayerEntity player : players) {
+                    bossBar.addPlayer(player);
+                }
+
+                bossMobBars.put(boss.getUuid(), bossBar);
+                ChaosMod.LOGGER.info("Boss CHAOS WARDEN #{} spawned at {} (UUID: {})", bossIndex, loc.pos, boss.getUuid());
+            }
+
+            // Dramatischer Spawn-Effekt
+            createSpawnEffect(world, loc.pos, players);
+            SoundEffects.playWaveSpawnSound(world, loc.pos, 5);
+        }
+
+        for (ServerPlayerEntity player : players) {
+            player.sendMessage(Text.literal("§4§l⚡ " + bossIndex + " CHAOS WARDENS have appeared! ⚡"), false);
         }
     }
 
@@ -462,6 +521,51 @@ public class WaveManager {
         }
     }
 
+    /**
+     * Aktualisiert Boss-HP-Bars: Entfernt tote Bosse, aktualisiert HP-Prozent
+     */
+    private void updateBossMobBars(ServerWorld world) {
+        Iterator<Map.Entry<UUID, CommandBossBar>> it = bossMobBars.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<UUID, CommandBossBar> entry = it.next();
+            UUID bossUuid = entry.getKey();
+            CommandBossBar bar = entry.getValue();
+
+            // Finde Boss-Entity in der Welt
+            net.minecraft.entity.Entity entity = world.getEntity(bossUuid);
+            if (entity instanceof MobEntity boss && boss.isAlive()) {
+                // Update HP-Prozent
+                float hpPercent = boss.getHealth() / boss.getMaxHealth();
+                bar.setPercent(Math.max(0, hpPercent));
+            } else {
+                // Boss tot oder despawnt - BossBar entfernen
+                bar.clearPlayers();
+                it.remove();
+
+                // Tod-Effekte
+                if (entity != null) {
+                    BlockPos deathPos = entity.getBlockPos();
+                    world.spawnParticles(ParticleTypes.EXPLOSION_EMITTER,
+                        deathPos.getX() + 0.5, deathPos.getY() + 1.0, deathPos.getZ() + 0.5,
+                        3, 0.5, 0.5, 0.5, 0);
+                    SoundEffects.playLightningSound(world, deathPos);
+                }
+
+                ChaosMod.LOGGER.info("Boss CHAOS WARDEN died (UUID: {})", bossUuid);
+            }
+        }
+    }
+
+    /**
+     * Räumt alle Boss-BossBars auf (bei Wave-Ende/Reset)
+     */
+    private void cleanupBossMobBars() {
+        for (CommandBossBar bar : bossMobBars.values()) {
+            bar.clearPlayers();
+        }
+        bossMobBars.clear();
+    }
+
     private void updateCoreHPBossBar(MinecraftServer server, List<ServerPlayerEntity> players) {
         VillageManager villageManager = ChaosMod.getVillageManager();
 
@@ -513,6 +617,7 @@ public class WaveManager {
     private void resetWaves(MinecraftServer server) {
         currentPhase = WavePhase.INACTIVE;
         spawnLocations.clear();
+        cleanupBossMobBars();
         clearBossBars();
         ChaosMod.LOGGER.info("Wave system reset (day time)");
     }

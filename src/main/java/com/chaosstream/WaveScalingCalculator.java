@@ -9,8 +9,8 @@ public class WaveScalingCalculator {
             case 1: baseCount = 2; break; // Was 3
             case 2: baseCount = 3; break; // Was 4
             case 3: baseCount = 4; break; // Was 5
-            case 4: baseCount = 5; break; // Was 6
-            case 5: baseCount = 6; break; // Was 8
+            case 4: baseCount = 3; break; // Was 5
+            case 5: baseCount = 4; break; // Was 6
             default: baseCount = 2; break;
         }
 
