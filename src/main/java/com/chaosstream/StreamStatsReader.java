@@ -49,17 +49,31 @@ public class StreamStatsReader {
         public int newSubs = 0;                      // Neue Subscriber
         public double donationsEuros = 0;            // Spenden in Euro
 
+        // Live-Chaos vom Visualizer-ChaosCounter (0 wenn nicht vorhanden).
+        // Der naechtliche Chaos-Check nutzt diese Werte NICHT - sie sind rein
+        // informativ (Overlay / kuenftige Live-Features).
+        public double chaosLevel = 0;                 // ungedeckelter Live-Chaos-Wert
+        public int chaosDisplay = 0;                  // gerundeter Anzeigewert
+        public int chaosTier = 0;                     // 1..4 (0 = kein Chaos-Counter aktiv)
+        public String chaosTierName = "";            // Tier-Bezeichnung
+        public int chaosStreak = 0;                   // Combo-Zaehler
+        public int chaosEffectLevel = 0;              // 0..5
+
         // Metadaten
         public long timestamp = 0;                   // Zeitstempel der Daten
         public String platform = "unknown";          // Plattform (twitch, youtube, etc.)
         public String streamer = "unknown";          // Streamer-Name
 
+        public boolean hasLiveChaos() {
+            return chaosTier > 0;
+        }
+
         @Override
         public String toString() {
             return String.format(
-                "StreamStats[duration=%.1fh, viewers=%d, chat=%.1f/min, likes=%d, subs=%d, donations=%.2f€]",
+                "StreamStats[duration=%.1fh, viewers=%d, chat=%.1f/min, likes=%d, subs=%d, donations=%.2f€, liveChaos=%d(T%d)]",
                 streamDurationHours, viewerCount, chatMessagesPerMinute,
-                newLikes, newSubs, donationsEuros
+                newLikes, newSubs, donationsEuros, chaosDisplay, chaosTier
             );
         }
     }
@@ -131,6 +145,26 @@ public class StreamStatsReader {
             }
             if (root.has("donations_euros")) {
                 stats.donationsEuros = root.get("donations_euros").getAsDouble();
+            }
+
+            // Live-Chaos vom Visualizer-ChaosCounter (optional, rein informativ)
+            if (root.has("chaos_level")) {
+                stats.chaosLevel = root.get("chaos_level").getAsDouble();
+            }
+            if (root.has("chaos_display")) {
+                stats.chaosDisplay = root.get("chaos_display").getAsInt();
+            }
+            if (root.has("chaos_tier")) {
+                stats.chaosTier = root.get("chaos_tier").getAsInt();
+            }
+            if (root.has("chaos_tier_name")) {
+                stats.chaosTierName = root.get("chaos_tier_name").getAsString();
+            }
+            if (root.has("chaos_streak")) {
+                stats.chaosStreak = root.get("chaos_streak").getAsInt();
+            }
+            if (root.has("chaos_effect_level")) {
+                stats.chaosEffectLevel = root.get("chaos_effect_level").getAsInt();
             }
 
             // Timestamp (ISO-String oder Unix-Timestamp)

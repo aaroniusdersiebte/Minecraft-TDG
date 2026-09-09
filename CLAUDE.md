@@ -221,9 +221,9 @@ Goals lesen den Follower-Modus (AGGRESSIVE/DEFENSIVE) **dynamisch** via `updateD
 ```
 Twitch/YT Chat -> Streamerbot -> Visualizer (Commands + Punkte) -> chaos-commands/*.json -> Minecraft Mod
                       |
-              chaos-input.json (alle 30s)
+              chaos-input.json (alle 5s, inkl. Live-chaos_* vom ChaosCounterModule)
                       |
-              Minecraft Mod (liest bei Nacht fuer Chaos-Berechnung)
+              Minecraft Mod (Rohmetriken: nachts Chaos-Check + live Speed-Modus; chaos_* nur informativ)
 ```
 
 ### Visualizer-Pfad
@@ -234,7 +234,7 @@ Twitch/YT Chat -> Streamerbot -> Visualizer (Commands + Punkte) -> chaos-command
 |-------|--------------|
 | `src/modules/MinecraftModule/index.js` | Hauptmodul - Chat-Commands, Level-Up-Polling, Chaos-Export |
 | `src/modules/MinecraftModule/CommandHandler.js` | Verarbeitet !spawn, !class, !upgrade, !points, !revive, !surprise, !support, !push |
-| `src/modules/MinecraftModule/ChaosDataCollector.js` | Sammelt Chaos-Daten (viewers, chat_speed, subs, donations) |
+| `src/modules/MinecraftModule/ChaosDataCollector.js` | Sammelt Rohmetriken (viewers, chat_speed, subs, donations) + schreibt Live-`chaos_*` aus `global.chaosCounterModule.getState()` |
 | `config/modules/MinecraftModule.json` | Modul-Konfiguration (Pfade, Kosten, Klassen) |
 
 ### Chat-Commands (via Visualizer)
@@ -255,6 +255,7 @@ Twitch/YT Chat -> Streamerbot -> Visualizer (Commands + Punkte) -> chaos-command
 - **Commands**: JSON-Dateien in `chaos-commands/` (z.B. `1234567890_spawn_worker.json`)
 
 ### Chaos-Input-Format (`chaos-input.json`)
+Wird vom Visualizer alle 5s geschrieben (`chaosExportInterval`).
 ```json
 {
   "duration_hours": 1.5,
@@ -263,9 +264,21 @@ Twitch/YT Chat -> Streamerbot -> Visualizer (Commands + Punkte) -> chaos-command
   "likes": 15,
   "subs": 2,
   "donations_euros": 5.00,
+  "chaos_level": 342.7,
+  "chaos_display": 343,
+  "chaos_tier": 2,
+  "chaos_tier_name": "Es geht los",
+  "chaos_streak": 4,
+  "chaos_effect_level": 2,
   "timestamp": "2026-01-17T15:30:00"
 }
 ```
+- `duration_hours`..`donations_euros`: Rohmetriken – Basis des **nächtlichen** Chaos-Checks
+  (`ChaosCheckManager`) + Live-`chat_speed` für den Speed-Modus (`TickRateManager`).
+- `chaos_*`: Live-Wert des Visualizer-`ChaosCounterModule` (Overlay-Chaos). **Nur
+  informativ** – `StreamStatsReader.StreamStats` parst sie (`hasLiveChaos()`), der
+  nächtliche Chaos-Check nutzt sie NICHT. Fehlen, wenn das Chaos-Counter-Modul im
+  Visualizer aus ist (`chaos_tier == 0`).
 
 ### Level-Up-Flow
 1. NPC erreicht Level-Up -> `pending-levelups.json` wird geschrieben
