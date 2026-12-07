@@ -1,24 +1,39 @@
 package com.chaosstream.client;
 
+import com.chaosstream.TowerLevelConfig;
+import com.chaosstream.client.widget.CommandListEntry;
+import com.chaosstream.client.widget.CommandListWidget;
 import com.chaosstream.client.widget.NPCListEntry;
 import com.chaosstream.client.widget.NPCListWidget;
 import com.chaosstream.client.widget.ResourceTooltipRenderer;
 import com.chaosstream.client.widget.StatTooltipRenderer;
 import com.chaosstream.economy.ResourceType;
+import com.chaosstream.network.ChaosCommandStatePacket;
 import com.chaosstream.network.EconomyDataPacket;
+import com.chaosstream.network.ExpeditionDataPacket;
+import com.chaosstream.network.MapDataPacket;
 import com.chaosstream.network.ResourceFlowDataPacket;
+import com.chaosstream.network.VillageDataPacket;
+import com.chaosstream.npc.expedition.ExpeditionQuest;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
+import net.minecraft.util.math.BlockPos;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * Village Terminal Screen im Terminal-Stil
  * Ersetzt ResourceFlowOverlay + ChaosCommandScreen
- * Tab-System: RESOURCES + VILLAGE
+ * Tab-System: RESOURCES + VILLAGE + TUERME + COMMANDS + MAP + EXPEDITION + KONSOLE
  */
 @Environment(EnvType.CLIENT)
 public class VillageTerminalScreen extends Screen {
@@ -26,7 +41,12 @@ public class VillageTerminalScreen extends Screen {
     // Tab-System
     private enum Tab {
         RESOURCES("RESOURCES"),
-        VILLAGE("VILLAGE");
+        VILLAGE("VILLAGE"),
+        TOWERS("TUERME"),
+        COMMANDS("COMMANDS"),
+        MAP("MAP"),
+        EXPEDITION("EXPEDITION"),
+        CONSOLE("KONSOLE");
 
         private final String displayName;
 
@@ -40,9 +60,90 @@ public class VillageTerminalScreen extends Screen {
     // Daten vom Server
     private ResourceFlowDataPacket resourceFlowData = null;
     private EconomyDataPacket economyData = null;
+    private MapDataPacket mapData = null;
+
+    // MAP-Tab State
+    private UUID selectedPatrolWorker = null;
+    private long lastMapRequestTime = 0;
+    private static final long MAP_REFRESH_INTERVAL_MS = 500;
+    // Geometrie des zuletzt gerenderten Map-Frames (für Klick-Umrechnung Screen -> Welt)
+    private int mapBoxX, mapBoxY, mapBoxWidth, mapBoxHeight;
+    private double mapScale = 1.0;
+    private int mapCenterScreenX, mapCenterScreenY;
+    private int mapCoreX, mapCoreZ;
+
+    // EXPEDITION-Tab State
+    private ExpeditionDataPacket expeditionData = null;
+    private long lastExpeditionRequestTime = 0;
+    private static final long EXPEDITION_REFRESH_INTERVAL_MS = 2000;
+    private final Set<UUID> selectedExpeditionVolunteers = new LinkedHashSet<>();
+    private ExpeditionQuest selectedExpeditionQuest = null;
+    private final List<VolunteerRowRect> volunteerRowRects = new ArrayList<>();
+    private final List<QuestCardRect> questCardRects = new ArrayList<>();
+    private SendButtonRect sendExpeditionButtonRect = null;
+
+    private record VolunteerRowRect(int x, int y, int w, int h, UUID workerUuid) {
+        boolean contains(double mx, double my) {
+            return mx >= x && mx <= x + w && my >= y && my <= y + h;
+        }
+    }
+
+    private record QuestCardRect(int x, int y, int w, int h, ExpeditionQuest quest) {
+        boolean contains(double mx, double my) {
+            return mx >= x && mx <= x + w && my >= y && my <= y + h;
+        }
+    }
+
+    // TUERME-Tab State (MG5 Turm-Upgrades)
+    private VillageDataPacket villageData = null;
+    private long lastVillageRequestTime = 0;
+    private static final long VILLAGE_REFRESH_INTERVAL_MS = 2000;
+    private static final long TOWER_UPGRADE_CLICK_COOLDOWN_MS = 500;
+    private static final int TOWER_ROW_HEIGHT = 34;
+    private long lastTowerUpgradeClickTime = 0;
+    private int towerScrollOffset = 0;
+    private String towerHoverTooltip = null;
+    private final List<TowerUpgradeButtonRect> towerUpgradeButtons = new ArrayList<>();
+
+    /** Klickbarer Upgrade-Button pro Turm-Zeile */
+    private record TowerUpgradeButtonRect(int x, int y, int w, int h, UUID towerId, boolean enabled, int nextLevel) {
+        boolean contains(double mx, double my) {
+            return mx >= x && mx <= x + w && my >= y && my <= y + h;
+        }
+    }
+
+    // KONSOLE-Tab State (MS8 Streamer-Konsole)
+    private ChaosCommandStatePacket commandState = null;
+    private long lastConsoleRequestTime = 0;
+    private static final long CONSOLE_REFRESH_INTERVAL_MS = 1000;
+    private static final long CONFIRM_WINDOW_MS = 2500;
+    private final List<ConsoleButton> consoleButtons = new ArrayList<>();
+    private String pendingConfirmArgs = null;
+    private long pendingConfirmTime = 0;
+    private String consoleLastAction = null;
+    private long consoleLastActionTime = 0;
+
+    /** Klickbarer Konsolen-Button; needsConfirm = Zweitklick innerhalb CONFIRM_WINDOW_MS nötig */
+    private record ConsoleButton(int x, int y, int w, int h, String label, String args, boolean needsConfirm) {
+        boolean contains(double mx, double my) {
+            return mx >= x && mx <= x + w && my >= y && my <= y + h;
+        }
+    }
+
+    private record SendButtonRect(int x, int y, int w, int h) {
+        boolean contains(double mx, double my) {
+            return mx >= x && mx <= x + w && my >= y && my <= y + h;
+        }
+    }
 
     // Widgets
     private NPCListWidget npcListWidget;
+    private CommandListWidget commandListWidget;
+    private TextFieldWidget viewerNameField;
+    private ButtonWidget assignFollowerButton;
+    private ButtonWidget unassignFollowerButton;
+    private ButtonWidget followerInventoryButton;
+    private int commandsFooterY;
 
     // Animation
     private long openTime;
@@ -57,6 +158,7 @@ public class VillageTerminalScreen extends Screen {
     private static final int TAB_HEIGHT = 22;
     private static final int BOX_HEIGHT = 38;
     private static final int BOX_SPACING = 4;
+    private static final int TAB_GAP = 4;
 
     // Terminal-Style Colors
     private static final int BG_COLOR = 0xE8101010;
@@ -98,6 +200,11 @@ public class VillageTerminalScreen extends Screen {
         // Daten anfordern
         ClientNetworkHandler.requestResourceFlowData();
         ClientNetworkHandler.requestEconomyData();
+        ClientNetworkHandler.requestCommandState();
+        ClientNetworkHandler.requestMapData();
+        lastMapRequestTime = System.currentTimeMillis();
+        ClientNetworkHandler.requestExpeditionData();
+        lastExpeditionRequestTime = System.currentTimeMillis();
 
         // NPCListWidget erstellen (für VILLAGE Tab)
         int centerX = this.width / 2;
@@ -125,6 +232,72 @@ public class VillageTerminalScreen extends Screen {
         }
 
         this.addSelectableChild(npcListWidget);
+
+        // CommandListWidget + Follower-Footer erstellen (für COMMANDS Tab)
+        int cmdContentY = panelTop + HEADER_HEIGHT + TAB_HEIGHT + 8;
+        int cmdListTop = cmdContentY + 14;
+        int cmdFooterHeight = 54;
+        commandsFooterY = panelTop + PANEL_HEIGHT - 14 - cmdFooterHeight;
+        int cmdListBottom = commandsFooterY - 6;
+
+        commandListWidget = new CommandListWidget(
+            this.client,
+            listWidth,
+            cmdListBottom - cmdListTop,
+            cmdListTop,
+            cmdListBottom,
+            CommandListEntry.getEntryHeight()
+        );
+        commandListWidget.setLeftPos(panelLeft + PADDING * 2);
+        this.addSelectableChild(commandListWidget);
+
+        int fieldX = panelLeft + PADDING * 2;
+        int fieldY = commandsFooterY + 12;
+        viewerNameField = new TextFieldWidget(this.textRenderer, fieldX, fieldY, 150, 16, Text.literal("Viewer Name"));
+        viewerNameField.setMaxLength(32);
+        viewerNameField.setSuggestion("Viewer-Name eingeben...");
+        this.addDrawableChild(viewerNameField);
+
+        int btnY = fieldY + 16 + 6;
+        int btnWidth = 90;
+        int btnHeight = 18;
+        int btnGap = 6;
+        assignFollowerButton = ButtonWidget.builder(Text.literal("Assign"), b -> onFollowerAction("assign_follower"))
+            .dimensions(fieldX, btnY, btnWidth, btnHeight).build();
+        unassignFollowerButton = ButtonWidget.builder(Text.literal("Unassign"), b -> onFollowerAction("unassign_follower"))
+            .dimensions(fieldX + btnWidth + btnGap, btnY, btnWidth, btnHeight).build();
+        followerInventoryButton = ButtonWidget.builder(Text.literal("Inventory"), b -> onFollowerAction("follower_inventory"))
+            .dimensions(fieldX + 2 * (btnWidth + btnGap), btnY, btnWidth, btnHeight).build();
+        this.addDrawableChild(assignFollowerButton);
+        this.addDrawableChild(unassignFollowerButton);
+        this.addDrawableChild(followerInventoryButton);
+
+        updateFooterVisibility();
+    }
+
+    private void onFollowerAction(String commandPrefix) {
+        if (viewerNameField == null) return;
+        String name = viewerNameField.getText().trim();
+        if (name.isEmpty()) return;
+        String arg = name.contains(" ") ? "\"" + name.replace("\"", "") + "\"" : name;
+        ClientNetworkHandler.sendExecuteCommand(commandPrefix + " " + arg);
+    }
+
+    private void updateFooterVisibility() {
+        boolean commandsActive = currentTab == Tab.COMMANDS;
+        if (viewerNameField != null) viewerNameField.setVisible(commandsActive);
+        if (assignFollowerButton != null) {
+            assignFollowerButton.visible = commandsActive;
+            assignFollowerButton.active = commandsActive;
+        }
+        if (unassignFollowerButton != null) {
+            unassignFollowerButton.visible = commandsActive;
+            unassignFollowerButton.active = commandsActive;
+        }
+        if (followerInventoryButton != null) {
+            followerInventoryButton.visible = commandsActive;
+            followerInventoryButton.active = commandsActive;
+        }
     }
 
     @Override
@@ -160,7 +333,7 @@ public class VillageTerminalScreen extends Screen {
 
         // Tab-Buttons
         int tabY = panelTop + HEADER_HEIGHT + 4;
-        int tabWidth = 100;
+        int tabWidth = getTabWidth();
         int tabX = panelLeft + PADDING;
 
         for (Tab tab : Tab.values()) {
@@ -175,7 +348,7 @@ public class VillageTerminalScreen extends Screen {
             int textColor = isActive ? TEXT_COLOR : TEXT_DIM;
             context.drawText(this.textRenderer, tabText, textX, tabY + 7, textColor, false);
 
-            tabX += tabWidth + 8;
+            tabX += tabWidth + TAB_GAP;
         }
 
         // Tab-Content
@@ -190,6 +363,53 @@ public class VillageTerminalScreen extends Screen {
             case VILLAGE:
                 renderVillageTab(context, panelLeft, contentY, decryptProgress, mouseX, mouseY, delta);
                 break;
+            case TOWERS:
+                renderTowersTab(context, panelLeft, panelTop, contentY, decryptProgress, mouseX, mouseY);
+                break;
+            case COMMANDS:
+                renderCommandsTab(context, panelLeft, contentY, decryptProgress, mouseX, mouseY, delta);
+                break;
+            case MAP:
+                renderMapTab(context, panelLeft, panelTop, contentY, decryptProgress, mouseX, mouseY);
+                break;
+            case EXPEDITION:
+                renderExpeditionTab(context, panelLeft, panelTop, contentY, decryptProgress, mouseX, mouseY);
+                break;
+            case CONSOLE:
+                renderConsoleTab(context, panelLeft, contentY, decryptProgress, mouseX, mouseY);
+                break;
+        }
+
+        if (currentTab == Tab.CONSOLE) {
+            long now = System.currentTimeMillis();
+            if (now - lastConsoleRequestTime >= CONSOLE_REFRESH_INTERVAL_MS) {
+                ClientNetworkHandler.requestCommandState();
+                lastConsoleRequestTime = now;
+            }
+        }
+
+        if (currentTab == Tab.MAP) {
+            long now = System.currentTimeMillis();
+            if (now - lastMapRequestTime >= MAP_REFRESH_INTERVAL_MS) {
+                ClientNetworkHandler.requestMapData();
+                lastMapRequestTime = now;
+            }
+        }
+
+        if (currentTab == Tab.TOWERS) {
+            long now = System.currentTimeMillis();
+            if (now - lastVillageRequestTime >= VILLAGE_REFRESH_INTERVAL_MS) {
+                ClientNetworkHandler.requestVillageData();
+                lastVillageRequestTime = now;
+            }
+        }
+
+        if (currentTab == Tab.EXPEDITION) {
+            long now = System.currentTimeMillis();
+            if (now - lastExpeditionRequestTime >= EXPEDITION_REFRESH_INTERVAL_MS) {
+                ClientNetworkHandler.requestExpeditionData();
+                lastExpeditionRequestTime = now;
+            }
         }
 
         // Footer
@@ -200,6 +420,10 @@ public class VillageTerminalScreen extends Screen {
         // Tooltips (nach allem anderen)
         if (currentTab == Tab.RESOURCES && (hoveredRawType != null || hoveredProductType != null) && economyData != null) {
             renderFlowTooltip(context, mouseX, mouseY);
+        }
+
+        if (currentTab == Tab.TOWERS && towerHoverTooltip != null) {
+            context.drawTooltip(this.textRenderer, Text.literal(towerHoverTooltip), mouseX, mouseY);
         }
 
         if (currentTab == Tab.VILLAGE && npcListWidget != null) {
@@ -297,6 +521,591 @@ public class VillageTerminalScreen extends Screen {
         if (npcListWidget != null) {
             npcListWidget.render(context, mouseX, mouseY, delta);
         }
+    }
+
+    private void renderCommandsTab(DrawContext context, int panelLeft, int contentY, float decryptProgress, int mouseX, int mouseY, float delta) {
+        int boxX = panelLeft + PADDING;
+
+        context.drawText(this.textRenderer, decrypt("CHAOS COMMANDS", decryptProgress, 100), boxX, contentY, TEXT_COLOR, false);
+
+        if (commandListWidget != null) {
+            commandListWidget.render(context, mouseX, mouseY, delta);
+        }
+
+        context.drawText(this.textRenderer, decrypt("FOLLOWER (Viewer-Name):", decryptProgress, 150), boxX, commandsFooterY, LABEL_COLOR, false);
+    }
+
+    private void renderMapTab(DrawContext context, int panelLeft, int panelTop, int contentY, float decryptProgress, int mouseX, int mouseY) {
+        int boxX = panelLeft + PADDING;
+        int boxWidth = PANEL_WIDTH - PADDING * 2;
+        int boxY = contentY;
+        int helpHeight = 12;
+        int boxHeight = (panelTop + PANEL_HEIGHT - 14) - boxY - helpHeight - 4;
+
+        // Geometrie für Klick-Umrechnung merken
+        mapBoxX = boxX;
+        mapBoxY = boxY;
+        mapBoxWidth = boxWidth;
+        mapBoxHeight = boxHeight;
+        mapCenterScreenX = boxX + boxWidth / 2;
+        mapCenterScreenY = boxY + boxHeight / 2;
+
+        drawBox(context, boxX, boxY, boxWidth, boxHeight);
+
+        if (mapData == null || !mapData.hasCore) {
+            context.drawText(this.textRenderer, decrypt("Kein Village Core gesetzt", decryptProgress, 100),
+                boxX + 8, boxY + 8, TEXT_DIM, false);
+            return;
+        }
+
+        mapCoreX = mapData.corePos.getX();
+        mapCoreZ = mapData.corePos.getZ();
+
+        // Auto-Zoom: alle Entities sollen ins Quadrat passen (min. 16 Blöcke Radius, max. Skalierung 4px/Block)
+        double maxDist = 16.0;
+        for (MapDataPacket.PlayerEntry p : mapData.players) {
+            maxDist = Math.max(maxDist, Math.max(Math.abs(p.pos.getX() - mapCoreX), Math.abs(p.pos.getZ() - mapCoreZ)));
+        }
+        for (MapDataPacket.NpcEntry n : mapData.npcs) {
+            maxDist = Math.max(maxDist, Math.max(Math.abs(n.pos.getX() - mapCoreX), Math.abs(n.pos.getZ() - mapCoreZ)));
+        }
+        int margin = 10;
+        double halfSize = Math.min(boxWidth, boxHeight) / 2.0 - margin;
+        mapScale = Math.min(4.0, halfSize / maxDist);
+
+        // Core-Marker (Mittelpunkt)
+        context.fill(mapCenterScreenX - 3, mapCenterScreenY - 3, mapCenterScreenX + 4, mapCenterScreenY + 4, 0xFFFFD700);
+        drawBorder(context, mapCenterScreenX - 4, mapCenterScreenY - 4, 9, 9, 0xFFAA8800);
+
+        // Spieler
+        for (MapDataPacket.PlayerEntry p : mapData.players) {
+            int sx = worldToScreenX(p.pos.getX());
+            int sy = worldToScreenZ(p.pos.getZ());
+            boolean self = client != null && client.player != null && p.uuid.equals(client.player.getUuid());
+            int color = self ? TEXT_CYAN : TEXT_WHITE;
+            context.fill(sx - 2, sy - 2, sx + 2, sy + 2, color);
+            if (isHovering(mouseX, mouseY, sx, sy, 4)) {
+                context.drawText(this.textRenderer, p.name, sx + 6, sy - 4, TEXT_WHITE, true);
+            }
+        }
+
+        // NPCs
+        for (MapDataPacket.NpcEntry n : mapData.npcs) {
+            int sx = worldToScreenX(n.pos.getX());
+            int sy = worldToScreenZ(n.pos.getZ());
+            boolean selected = n.workerUUID.equals(selectedPatrolWorker);
+            int color = selected ? WARNING_COLOR : POSITIVE_COLOR;
+            context.fill(sx - 2, sy - 2, sx + 2, sy + 2, color);
+            if (selected) {
+                drawBorder(context, sx - 3, sy - 3, 7, 7, WARNING_COLOR);
+            }
+            if (isHovering(mouseX, mouseY, sx, sy, 4)) {
+                String label = n.viewerName + " (" + n.jobClass + ")";
+                context.drawText(this.textRenderer, label, sx + 6, sy - 4, TEXT_WHITE, true);
+            }
+        }
+
+        // Hilfetext
+        String help = selectedPatrolWorker != null
+            ? "Ziel anklicken zum Patrouillieren (nochmal NPC klicken = abwaehlen)"
+            : "NPC anklicken um Patrol-Ziel zu setzen";
+        context.drawText(this.textRenderer, decrypt(help, decryptProgress, 200),
+            boxX + 4, boxY + boxHeight + 2, TEXT_DIM, false);
+    }
+
+    private int worldToScreenX(int worldX) {
+        return mapCenterScreenX + (int) Math.round((worldX - mapCoreX) * mapScale);
+    }
+
+    private int worldToScreenZ(int worldZ) {
+        return mapCenterScreenY + (int) Math.round((worldZ - mapCoreZ) * mapScale);
+    }
+
+    private boolean isHovering(int mouseX, int mouseY, int sx, int sy, int radius) {
+        return Math.abs(mouseX - sx) <= radius && Math.abs(mouseY - sy) <= radius;
+    }
+
+    /**
+     * Klick-Handling für den MAP-Tab. Gibt true zurück wenn der Klick verarbeitet wurde.
+     */
+    private boolean handleMapClick(double mouseX, double mouseY) {
+        if (mapData == null || !mapData.hasCore) {
+            return false;
+        }
+        if (mouseX < mapBoxX || mouseX > mapBoxX + mapBoxWidth || mouseY < mapBoxY || mouseY > mapBoxY + mapBoxHeight) {
+            return false;
+        }
+
+        // Erst prüfen ob ein NPC-Punkt getroffen wurde
+        for (MapDataPacket.NpcEntry n : mapData.npcs) {
+            int sx = worldToScreenX(n.pos.getX());
+            int sy = worldToScreenZ(n.pos.getZ());
+            if (isHovering((int) mouseX, (int) mouseY, sx, sy, 4)) {
+                selectedPatrolWorker = n.workerUUID.equals(selectedPatrolWorker) ? null : n.workerUUID;
+                return true;
+            }
+        }
+
+        // Kein NPC getroffen -> falls einer ausgewählt ist, Ziel setzen
+        if (selectedPatrolWorker != null) {
+            int worldX = mapCoreX + (int) Math.round((mouseX - mapCenterScreenX) / mapScale);
+            int worldZ = mapCoreZ + (int) Math.round((mouseY - mapCenterScreenY) / mapScale);
+            BlockPos target = new BlockPos(worldX, mapData.corePos.getY(), worldZ);
+            ClientNetworkHandler.sendPatrolCommand(selectedPatrolWorker, target);
+            selectedPatrolWorker = null;
+        }
+
+        return true;
+    }
+
+    private void renderExpeditionTab(DrawContext context, int panelLeft, int panelTop, int contentY,
+                                      float decryptProgress, int mouseX, int mouseY) {
+        int boxX = panelLeft + PADDING;
+        int boxWidth = PANEL_WIDTH - PADDING * 2;
+        int y = contentY;
+
+        volunteerRowRects.clear();
+        questCardRects.clear();
+        sendExpeditionButtonRect = null;
+
+        if (expeditionData == null) {
+            context.drawText(this.textRenderer, decrypt("Lade Daten...", decryptProgress, 100), boxX, y, TEXT_DIM, false);
+            return;
+        }
+
+        // Freiwillige
+        String volHeader = String.format("FREIWILLIGE (%d ausgewaehlt: %d/3)",
+            expeditionData.volunteers.size(), selectedExpeditionVolunteers.size());
+        context.drawText(this.textRenderer, decrypt(volHeader, decryptProgress, 100), boxX, y, TEXT_COLOR, false);
+        y += 12;
+
+        int rowHeight = 10;
+        if (expeditionData.volunteers.isEmpty()) {
+            context.drawText(this.textRenderer, decrypt("Keine Freiwilligen (!expedition im Chat)", decryptProgress, 150), boxX + 4, y, TEXT_DIM, false);
+            y += rowHeight;
+        } else {
+            int shown = Math.min(expeditionData.volunteers.size(), 6);
+            for (int i = 0; i < shown; i++) {
+                ExpeditionDataPacket.VolunteerEntry v = expeditionData.volunteers.get(i);
+                boolean selected = selectedExpeditionVolunteers.contains(v.workerUuid);
+                boolean hovered = mouseX >= boxX && mouseX <= boxX + boxWidth && mouseY >= y && mouseY <= y + rowHeight;
+
+                if (selected) {
+                    context.fill(boxX, y, boxX + boxWidth, y + rowHeight, 0xFF2A3A5A);
+                } else if (hovered) {
+                    context.fill(boxX, y, boxX + boxWidth, y + rowHeight, 0xFF151525);
+                }
+
+                String box = selected ? "[x] " : "[ ] ";
+                String line = box + v.viewerName + " (" + v.jobClass + ", Lv" + v.level + ") STR" + v.strStat + " DEF" + v.defStat + " HP" + v.hpStat;
+                int color = selected ? TEXT_COLOR : TEXT_WHITE;
+                context.drawText(this.textRenderer, line, boxX + 4, y + 1, color, false);
+
+                volunteerRowRects.add(new VolunteerRowRect(boxX, y, boxWidth, rowHeight, v.workerUuid));
+                y += rowHeight;
+            }
+            if (expeditionData.volunteers.size() > shown) {
+                context.drawText(this.textRenderer, "... +" + (expeditionData.volunteers.size() - shown) + " mehr", boxX + 4, y, TEXT_DIM, false);
+                y += rowHeight;
+            }
+        }
+
+        y += 6;
+
+        // Quest-Karten
+        context.drawText(this.textRenderer, decrypt("QUEST", decryptProgress, 200), boxX, y, TEXT_COLOR, false);
+        y += 12;
+
+        ExpeditionQuest[] quests = ExpeditionQuest.values();
+        int cardGap = 4;
+        int cardWidth = (boxWidth - cardGap) / 2;
+        int cardHeight = 30;
+        for (int i = 0; i < quests.length; i++) {
+            ExpeditionQuest quest = quests[i];
+            int col = i % 2;
+            int row = i / 2;
+            int cardX = boxX + col * (cardWidth + cardGap);
+            int cardY = y + row * (cardHeight + cardGap);
+            boolean selected = quest == selectedExpeditionQuest;
+            boolean hovered = mouseX >= cardX && mouseX <= cardX + cardWidth && mouseY >= cardY && mouseY <= cardY + cardHeight;
+
+            context.fill(cardX, cardY, cardX + cardWidth, cardY + cardHeight, selected ? TAB_ACTIVE_COLOR : (hovered ? 0xFF151525 : BOX_BG_COLOR));
+            drawBoxBorder(context, cardX, cardY, cardWidth, cardHeight);
+
+            String title = quest.getDisplayName() + " (" + (quest.getDurationSeconds() / 60) + "m)";
+            context.drawText(this.textRenderer, title, cardX + 4, cardY + 3, selected ? TEXT_COLOR : TEXT_WHITE, false);
+
+            String chances = String.format("Erfolg %d%% / Tod %d%%",
+                Math.round(quest.getBaseSuccessChance() * 100), Math.round(quest.getBaseDeathChance() * 100));
+            context.drawText(this.textRenderer, chances, cardX + 4, cardY + 14, LABEL_COLOR, false);
+
+            questCardRects.add(new QuestCardRect(cardX, cardY, cardWidth, cardHeight, quest));
+        }
+        int cardRows = (quests.length + 1) / 2;
+        y += cardRows * (cardHeight + cardGap);
+
+        y += 4;
+
+        // Losschicken-Button
+        boolean canSend = !selectedExpeditionVolunteers.isEmpty() && selectedExpeditionQuest != null;
+        int btnWidth = 160;
+        int btnHeight = 16;
+        int btnBg = canSend ? TAB_ACTIVE_COLOR : TAB_INACTIVE_COLOR;
+        context.fill(boxX, y, boxX + btnWidth, y + btnHeight, btnBg);
+        drawBorder(context, boxX, y, btnWidth, btnHeight, BOX_BORDER_COLOR);
+        String sendLabel = "> LOSSCHICKEN <";
+        int sendTextX = boxX + (btnWidth - textRenderer.getWidth(sendLabel)) / 2;
+        context.drawText(this.textRenderer, sendLabel, sendTextX, y + 4, canSend ? TEXT_COLOR : TEXT_DIM, false);
+        if (canSend) {
+            sendExpeditionButtonRect = new SendButtonRect(boxX, y, btnWidth, btnHeight);
+        }
+        y += btnHeight + 8;
+
+        // Aktive Expeditionen
+        context.drawText(this.textRenderer, decrypt("AKTIVE EXPEDITIONEN", decryptProgress, 300), boxX, y, TEXT_COLOR, false);
+        y += 12;
+
+        if (expeditionData.active.isEmpty()) {
+            context.drawText(this.textRenderer, "Keine aktiven Expeditionen", boxX + 4, y, TEXT_DIM, false);
+        } else {
+            for (ExpeditionDataPacket.ActiveEntry entry : expeditionData.active) {
+                String questDisplay = questDisplayName(entry.questName);
+                String members = String.join(", ", entry.memberNames);
+                String timer = String.format("%02d:%02d", entry.remainingSeconds / 60, entry.remainingSeconds % 60);
+                String line = questDisplay + " [" + members + "] - " + timer;
+                context.drawText(this.textRenderer, line, boxX + 4, y, TEXT_CYAN, false);
+                y += rowHeight + 2;
+            }
+        }
+    }
+
+    // ===================== TUERME-Tab (MG5) =====================
+
+    private void renderTowersTab(DrawContext context, int panelLeft, int panelTop, int contentY,
+                                 float decryptProgress, int mouseX, int mouseY) {
+        int boxX = panelLeft + PADDING;
+        int boxWidth = PANEL_WIDTH - PADDING * 2;
+        towerUpgradeButtons.clear();
+
+        context.drawText(this.textRenderer, decrypt("TUERME & UPGRADES (Stufe 1-" + TowerLevelConfig.MAX_LEVEL + ")",
+            decryptProgress, 100), boxX, contentY, TEXT_COLOR, false);
+        int y = contentY + 13;
+
+        if (villageData == null) {
+            context.drawText(this.textRenderer, decrypt("Lade Turm-Daten...", decryptProgress, 150), boxX + 4, y, TEXT_DIM, false);
+            return;
+        }
+        if (villageData.towers.isEmpty()) {
+            context.drawText(this.textRenderer, decrypt("Keine Tuerme gebaut.", decryptProgress, 150), boxX + 4, y, TEXT_DIM, false);
+            return;
+        }
+
+        // Sichtbare Zeilen + Scroll-Begrenzung
+        int listBottom = panelTop + PANEL_HEIGHT - 16;
+        int visibleRows = Math.max(1, (listBottom - y) / TOWER_ROW_HEIGHT);
+        int maxOffset = Math.max(0, villageData.towers.size() - visibleRows);
+        towerScrollOffset = Math.min(towerScrollOffset, maxOffset);
+
+        towerHoverTooltip = null;
+        int end = Math.min(villageData.towers.size(), towerScrollOffset + visibleRows);
+        for (int i = towerScrollOffset; i < end; i++) {
+            VillageDataPacket.TowerData tower = villageData.towers.get(i);
+            int rowH = TOWER_ROW_HEIGHT - 4;
+            drawBox(context, boxX, y, boxWidth, rowH);
+
+            // Zeile 1: Name, Stufe, Position
+            String title = tower.displayName + "  [Stufe " + tower.level + "/" + tower.maxLevel + "]";
+            context.drawText(this.textRenderer, decrypt(title, decryptProgress, 150), boxX + 6, y + 5,
+                tower.level >= tower.maxLevel ? WARNING_COLOR : TEXT_WHITE, false);
+            String posText = tower.position.getX() + ", " + tower.position.getY() + ", " + tower.position.getZ();
+            context.drawText(this.textRenderer, posText, boxX + 6 + textRenderer.getWidth(title) + 8, y + 5, LABEL_COLOR, false);
+
+            // Zeile 2: Kosten der nächsten Stufe
+            boolean isMax = tower.level >= tower.maxLevel;
+            String costText = isMax ? "Hoechststufe erreicht" : "Kosten: " + formatTowerCost(tower);
+            int costColor = isMax ? TEXT_DIM : (tower.canAfford ? POSITIVE_COLOR : NEGATIVE_COLOR);
+            context.drawText(this.textRenderer, decrypt(costText, decryptProgress, 200), boxX + 6, y + 17, costColor, false);
+
+            // Upgrade-Button rechts
+            int btnW = 64;
+            int btnH = 18;
+            int btnX = boxX + boxWidth - btnW - 6;
+            int btnY = y + (rowH - btnH) / 2;
+            boolean enabled = !isMax && tower.canAfford && tower.mayUpgrade;
+            String label = isMax ? "MAX" : (!tower.mayUpgrade ? "GESPERRT" : "UPGRADE");
+            boolean hovered = mouseX >= btnX && mouseX <= btnX + btnW && mouseY >= btnY && mouseY <= btnY + btnH;
+            context.fill(btnX, btnY, btnX + btnW, btnY + btnH,
+                enabled ? (hovered ? TAB_ACTIVE_COLOR : TAB_INACTIVE_COLOR) : BOX_BG_COLOR);
+            drawBorder(context, btnX, btnY, btnW, btnH, enabled ? BORDER_COLOR : BOX_BORDER_COLOR);
+            int labelColor = enabled ? TEXT_COLOR : (isMax ? WARNING_COLOR : TEXT_DIM);
+            context.drawText(this.textRenderer, label, btnX + (btnW - textRenderer.getWidth(label)) / 2, btnY + 5, labelColor, false);
+            towerUpgradeButtons.add(new TowerUpgradeButtonRect(btnX, btnY, btnW, btnH, tower.id, enabled, tower.level + 1));
+
+            if (hovered && !isMax) {
+                towerHoverTooltip = "Stufe " + (tower.level + 1) + ": " + TowerLevelConfig.describeBonus(tower.level + 1)
+                    + (!tower.mayUpgrade ? " (nur Besitzer/Host)" : (!tower.canAfford ? " (zu wenig Ressourcen)" : ""));
+            }
+
+            y += TOWER_ROW_HEIGHT;
+        }
+
+        // Scroll-Hinweis
+        if (maxOffset > 0) {
+            String scrollText = (towerScrollOffset + 1) + "-" + end + " / " + villageData.towers.size() + "  [Mausrad]";
+            context.drawText(this.textRenderer, scrollText, boxX + boxWidth - textRenderer.getWidth(scrollText),
+                contentY, LABEL_COLOR, false);
+        }
+    }
+
+    /** Formatiert die Upgrade-Kosten eines Turms, z. B. "15 Eisen, 20 Stein" */
+    private String formatTowerCost(VillageDataPacket.TowerData tower) {
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, Integer> entry : tower.upgradeCost.entrySet()) {
+            if (sb.length() > 0) sb.append(", ");
+            String name;
+            try {
+                name = ResourceType.valueOf(entry.getKey()).getDisplayName();
+            } catch (IllegalArgumentException e) {
+                name = entry.getKey();
+            }
+            sb.append(entry.getValue()).append(' ').append(name);
+        }
+        return sb.toString();
+    }
+
+    /** Klick auf Upgrade-Button im TUERME-Tab: nur anfragen, Server validiert */
+    private boolean handleTowerClick(double mouseX, double mouseY) {
+        for (TowerUpgradeButtonRect rect : towerUpgradeButtons) {
+            if (!rect.contains(mouseX, mouseY)) continue;
+            long now = System.currentTimeMillis();
+            if (rect.enabled() && now - lastTowerUpgradeClickTime >= TOWER_UPGRADE_CLICK_COOLDOWN_MS) {
+                lastTowerUpgradeClickTime = now;
+                ClientNetworkHandler.sendTowerUpgrade(rect.towerId());
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** Tab-Breite so, dass alle Tabs in das Panel passen */
+    private int getTabWidth() {
+        int count = Tab.values().length;
+        return (PANEL_WIDTH - PADDING * 2 - TAB_GAP * (count - 1)) / count;
+    }
+
+    // ===================== KONSOLE-Tab (MS8) =====================
+
+    private void renderConsoleTab(DrawContext context, int panelLeft, int contentY, float decryptProgress, int mouseX, int mouseY) {
+        int boxX = panelLeft + PADDING;
+        int boxWidth = PANEL_WIDTH - PADDING * 2;
+        int y = contentY;
+        consoleButtons.clear();
+
+        // Bestätigungsfenster abgelaufen?
+        if (pendingConfirmArgs != null && System.currentTimeMillis() - pendingConfirmTime > CONFIRM_WINDOW_MS) {
+            pendingConfirmArgs = null;
+        }
+
+        // --- Status-Box ---
+        drawBox(context, boxX, y, boxWidth, 34);
+        if (commandState == null) {
+            context.drawText(this.textRenderer, decrypt("Lade Status...", decryptProgress, 100), boxX + 8, y + 6, TEXT_DIM, false);
+        } else {
+            String chaosText = "CHAOS: " + commandState.chaosLevel;
+            context.drawText(this.textRenderer, decrypt(chaosText, decryptProgress, 100), boxX + 8, y + 6, WARNING_COLOR, false);
+
+            String waveText = "WELLE: " + formatWaveState(commandState);
+            context.drawText(this.textRenderer, decrypt(waveText, decryptProgress, 150), boxX + 110, y + 6, TEXT_CYAN, false);
+
+            String speedText = commandState.speedModeEnabled ? "SPEED: Stufe " + commandState.speedLevel + "/7" : "SPEED: aus";
+            context.drawText(this.textRenderer, decrypt(speedText, decryptProgress, 200), boxX + 8, y + 20, LABEL_COLOR, false);
+
+            if (commandState.paused) {
+                boolean blink = (System.currentTimeMillis() / 500) % 2 == 0;
+                String pauseText = "|| PAUSE AKTIV ||";
+                int pw = textRenderer.getWidth(pauseText);
+                context.drawText(this.textRenderer, pauseText, boxX + boxWidth - pw - 8, y + 6, blink ? NEGATIVE_COLOR : WARNING_COLOR, false);
+            }
+        }
+        y += 40;
+
+        boolean known = commandState != null;
+        boolean paused = known && commandState.paused;
+
+        // --- Schalter ---
+        context.drawText(this.textRenderer, decrypt("SCHALTER", decryptProgress, 200), boxX, y, TEXT_COLOR, false);
+        y += 11;
+        int gap = 4;
+        int w4 = (boxWidth - gap * 3) / 4;
+        int h = 18;
+        addToggleButton(boxX, y, w4, h, "WELLEN", known && commandState.wavesEnabled, "waves", known);
+        addToggleButton(boxX + (w4 + gap), y, w4, h, "SPEED", known && commandState.speedModeEnabled, "speed", known);
+        addToggleButton(boxX + 2 * (w4 + gap), y, w4, h, "AUTODROP", known && commandState.autoDropEnabled, "autodrop", known);
+        consoleButtons.add(new ConsoleButton(boxX + 3 * (w4 + gap), y, w4, h,
+            paused ? "> WEITER" : "|| PAUSE", paused ? "resume" : "pause", false));
+        y += h + 8;
+
+        // --- Chaos ± ---
+        context.drawText(this.textRenderer, decrypt("CHAOS", decryptProgress, 250), boxX, y, TEXT_COLOR, false);
+        y += 11;
+        int w5 = (boxWidth - gap * 4) / 5;
+        consoleButtons.add(new ConsoleButton(boxX, y, w5, h, "-50", "remove 50", false));
+        consoleButtons.add(new ConsoleButton(boxX + (w5 + gap), y, w5, h, "-10", "remove 10", false));
+        consoleButtons.add(new ConsoleButton(boxX + 2 * (w5 + gap), y, w5, h, "+10", "add 10", false));
+        consoleButtons.add(new ConsoleButton(boxX + 3 * (w5 + gap), y, w5, h, "+50", "add 50", false));
+        consoleButtons.add(new ConsoleButton(boxX + 4 * (w5 + gap), y, w5, h, "RESET", "reset", true));
+        y += h + 8;
+
+        // --- Wellen ---
+        context.drawText(this.textRenderer, decrypt("WELLEN", decryptProgress, 300), boxX, y, TEXT_COLOR, false);
+        y += 11;
+        int w3 = (boxWidth - gap * 2) / 3;
+        consoleButtons.add(new ConsoleButton(boxX, y, w3, h, "Welle starten", "wave", true));
+        consoleButtons.add(new ConsoleButton(boxX + (w3 + gap), y, w3, h, "Boss-Welle", "forceboss", true));
+        consoleButtons.add(new ConsoleButton(boxX + 2 * (w3 + gap), y, w3, h, "Nacht setzen", "night", true));
+        y += h + 8;
+
+        // --- Test-Spawns ---
+        context.drawText(this.textRenderer, decrypt("TEST-SPAWNS (bei dir)", decryptProgress, 350), boxX, y, TEXT_COLOR, false);
+        y += 11;
+        String[][] tests = {
+            {"Creeper", "test creeper"}, {"Lootbox", "test lootbox"}, {"TNT", "test tnt"}, {"Blitz", "test lightning"},
+            {"Essen", "test food"}, {"Ueberraschung", "test surprise"}, {"Golem", "test support"}, {"Sapper", "spawnsapper"}
+        };
+        for (int i = 0; i < tests.length; i++) {
+            int col = i % 4;
+            int row = i / 4;
+            consoleButtons.add(new ConsoleButton(boxX + col * (w4 + gap), y + row * (h + gap), w4, h,
+                tests[i][0], tests[i][1], false));
+        }
+        y += 2 * (h + gap) + 4;
+
+        // --- Buttons zeichnen ---
+        for (ConsoleButton btn : consoleButtons) {
+            drawConsoleButton(context, btn, mouseX, mouseY);
+        }
+
+        // --- Hinweis-/Feedbackzeile ---
+        String hint;
+        int hintColor = TEXT_DIM;
+        if (pendingConfirmArgs != null) {
+            hint = "Nochmal klicken zum Bestaetigen: /chaos " + pendingConfirmArgs;
+            hintColor = WARNING_COLOR;
+        } else if (consoleLastAction != null && System.currentTimeMillis() - consoleLastActionTime < 3000) {
+            hint = "> /chaos " + consoleLastAction;
+            hintColor = TEXT_CYAN;
+        } else {
+            hint = "Rot umrandet = Doppelklick-Bestaetigung";
+        }
+        context.drawText(this.textRenderer, hint, boxX, y, hintColor, false);
+    }
+
+    private void addToggleButton(int x, int y, int w, int h, String name, boolean on, String argsPrefix, boolean known) {
+        String label = name + (known ? (on ? ": AN" : ": AUS") : ": ?");
+        consoleButtons.add(new ConsoleButton(x, y, w, h, label, argsPrefix + (on ? " off" : " on"), false));
+    }
+
+    private void drawConsoleButton(DrawContext context, ConsoleButton btn, int mouseX, int mouseY) {
+        boolean hovered = btn.contains(mouseX, mouseY);
+        boolean confirming = btn.args().equals(pendingConfirmArgs);
+        int bg = confirming ? 0xFF4A2A1A : (hovered ? TAB_ACTIVE_COLOR : TAB_INACTIVE_COLOR);
+        context.fill(btn.x(), btn.y(), btn.x() + btn.w(), btn.y() + btn.h(), bg);
+
+        int border = btn.needsConfirm() ? 0xFF7A2A2A : BOX_BORDER_COLOR;
+        if (confirming) border = WARNING_COLOR;
+        context.fill(btn.x(), btn.y(), btn.x() + btn.w(), btn.y() + 1, border);
+        context.fill(btn.x(), btn.y() + btn.h() - 1, btn.x() + btn.w(), btn.y() + btn.h(), border);
+        context.fill(btn.x(), btn.y(), btn.x() + 1, btn.y() + btn.h(), border);
+        context.fill(btn.x() + btn.w() - 1, btn.y(), btn.x() + btn.w(), btn.y() + btn.h(), border);
+
+        String label = confirming ? "SICHER?" : btn.label();
+        int color = getConsoleLabelColor(btn, confirming);
+        int textX = btn.x() + (btn.w() - textRenderer.getWidth(label)) / 2;
+        context.drawText(this.textRenderer, label, textX, btn.y() + (btn.h() - 8) / 2, color, false);
+    }
+
+    private int getConsoleLabelColor(ConsoleButton btn, boolean confirming) {
+        if (confirming) return WARNING_COLOR;
+        String label = btn.label();
+        if (label.endsWith(": AN")) return POSITIVE_COLOR;
+        if (label.endsWith(": AUS")) return NEGATIVE_COLOR;
+        if (btn.args().equals("resume")) return WARNING_COLOR;
+        if (label.startsWith("-")) return TEXT_CYAN;
+        if (label.startsWith("+")) return WARNING_COLOR;
+        return TEXT_WHITE;
+    }
+
+    private String formatWaveState(ChaosCommandStatePacket state) {
+        if (!state.wavesEnabled) return "deaktiviert";
+        if (state.waveNumber > 0) return state.waveNumber + "/5 aktiv";
+        return switch (state.wavePhase) {
+            case "INACTIVE" -> "keine";
+            case "WARNING" -> "Warnung!";
+            case "FINISHED" -> "beendet";
+            default -> state.wavePhase.startsWith("COOLDOWN") ? "Pause zw. Wellen" : state.wavePhase;
+        };
+    }
+
+    /**
+     * Klick-Handling für den KONSOLE-Tab. Gibt true zurück wenn der Klick verarbeitet wurde.
+     */
+    private boolean handleConsoleClick(double mouseX, double mouseY) {
+        for (ConsoleButton btn : consoleButtons) {
+            if (!btn.contains(mouseX, mouseY)) continue;
+
+            if (btn.needsConfirm() && !btn.args().equals(pendingConfirmArgs)) {
+                pendingConfirmArgs = btn.args();
+                pendingConfirmTime = System.currentTimeMillis();
+                return true;
+            }
+
+            pendingConfirmArgs = null;
+            ClientNetworkHandler.sendExecuteCommand(btn.args());
+            consoleLastAction = btn.args();
+            consoleLastActionTime = System.currentTimeMillis();
+            return true;
+        }
+        return false;
+    }
+
+    private String questDisplayName(String questEnumName) {
+        try {
+            return ExpeditionQuest.valueOf(questEnumName).getDisplayName();
+        } catch (IllegalArgumentException e) {
+            return questEnumName;
+        }
+    }
+
+    /**
+     * Klick-Handling für den EXPEDITION-Tab. Gibt true zurück wenn der Klick verarbeitet wurde.
+     */
+    private boolean handleExpeditionClick(double mouseX, double mouseY) {
+        for (VolunteerRowRect rect : volunteerRowRects) {
+            if (rect.contains(mouseX, mouseY)) {
+                if (selectedExpeditionVolunteers.contains(rect.workerUuid())) {
+                    selectedExpeditionVolunteers.remove(rect.workerUuid());
+                } else if (selectedExpeditionVolunteers.size() < 3) {
+                    selectedExpeditionVolunteers.add(rect.workerUuid());
+                }
+                return true;
+            }
+        }
+
+        for (QuestCardRect rect : questCardRects) {
+            if (rect.contains(mouseX, mouseY)) {
+                selectedExpeditionQuest = rect.quest() == selectedExpeditionQuest ? null : rect.quest();
+                return true;
+            }
+        }
+
+        if (sendExpeditionButtonRect != null && sendExpeditionButtonRect.contains(mouseX, mouseY)) {
+            ClientNetworkHandler.sendExpedition(new ArrayList<>(selectedExpeditionVolunteers), selectedExpeditionQuest.name());
+            selectedExpeditionVolunteers.clear();
+            selectedExpeditionQuest = null;
+            return true;
+        }
+
+        return false;
     }
 
     private int renderFlowBox(DrawContext context, int panelLeft, int y, float decryptProgress, int delayMs,
@@ -547,16 +1356,33 @@ public class VillageTerminalScreen extends Screen {
         int panelTop = centerY - PANEL_HEIGHT / 2;
 
         int tabY = panelTop + HEADER_HEIGHT + 4;
-        int tabWidth = 100;
+        int tabWidth = getTabWidth();
         int tabX = panelLeft + PADDING;
 
         for (Tab tab : Tab.values()) {
             if (mouseX >= tabX && mouseX <= tabX + tabWidth &&
                 mouseY >= tabY && mouseY <= tabY + TAB_HEIGHT) {
                 currentTab = tab;
+                updateFooterVisibility();
                 return true;
             }
-            tabX += tabWidth + 8;
+            tabX += tabWidth + TAB_GAP;
+        }
+
+        if (currentTab == Tab.CONSOLE && handleConsoleClick(mouseX, mouseY)) {
+            return true;
+        }
+
+        if (currentTab == Tab.MAP && handleMapClick(mouseX, mouseY)) {
+            return true;
+        }
+
+        if (currentTab == Tab.EXPEDITION && handleExpeditionClick(mouseX, mouseY)) {
+            return true;
+        }
+
+        if (currentTab == Tab.TOWERS && handleTowerClick(mouseX, mouseY)) {
+            return true;
         }
 
         return super.mouseClicked(mouseX, mouseY, button);
@@ -576,6 +1402,38 @@ public class VillageTerminalScreen extends Screen {
         this.economyData = data;
         if (npcListWidget != null && data != null) {
             npcListWidget.updateEntries(data.workers);
+        }
+    }
+
+    public void updateCommandState(ChaosCommandStatePacket data) {
+        this.commandState = data;
+        if (commandListWidget != null) {
+            commandListWidget.updateState(data);
+        }
+    }
+
+    public void updateVillageData(VillageDataPacket data) {
+        this.villageData = data;
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
+        if (currentTab == Tab.TOWERS) {
+            towerScrollOffset = Math.max(0, towerScrollOffset - (int) Math.signum(amount));
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, amount);
+    }
+
+    public void updateMapData(MapDataPacket data) {
+        this.mapData = data;
+    }
+
+    public void updateExpeditionData(ExpeditionDataPacket data) {
+        this.expeditionData = data;
+        if (data != null) {
+            selectedExpeditionVolunteers.removeIf(uuid ->
+                data.volunteers.stream().noneMatch(v -> v.workerUuid.equals(uuid)));
         }
     }
 

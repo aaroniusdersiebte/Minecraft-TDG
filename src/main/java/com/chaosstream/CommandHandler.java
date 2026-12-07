@@ -20,6 +20,11 @@ import net.minecraft.world.Heightmap;
 
 public class CommandHandler {
 
+    /** Gültige Typen für /chaos test <type> (Streamer-Konsole, MS8) */
+    public static final String[] TEST_SPAWN_TYPES = {
+        "creeper", "lootbox", "tnt", "lightning", "food", "surprise", "support"
+    };
+
     public static void register(CommandDispatcher<ServerCommandSource> dispatcher,
                                 CommandRegistryAccess registryAccess,
                                 CommandManager.RegistrationEnvironment environment) {
@@ -38,6 +43,8 @@ public class CommandHandler {
                 .executes(CommandHandler::getChaosLevel))
             .then(CommandManager.literal("wave")
                 .executes(CommandHandler::forceWave))
+            .then(CommandManager.literal("forceboss")
+                .executes(CommandHandler::forceBossWave))
             .then(CommandManager.literal("spawnsapper")
                 .executes(CommandHandler::spawnSapper))
             .then(CommandManager.literal("night")
@@ -51,6 +58,8 @@ public class CommandHandler {
                         IntegerArgumentType.getInteger(context, "radius")))))
             .then(CommandManager.literal("resetvillage")
                 .executes(CommandHandler::resetVillage))
+            .then(CommandManager.literal("newvillage")
+                .executes(CommandHandler::newVillage))
             .then(CommandManager.literal("corehp")
                 .executes(CommandHandler::getCoreHP))
             .then(CommandManager.literal("cleanbars")
@@ -58,6 +67,8 @@ public class CommandHandler {
             .then(CommandManager.literal("givetower")
                 .then(CommandManager.argument("type", StringArgumentType.word())
                     .executes(CommandHandler::giveTower)))
+            .then(CommandManager.literal("givewatchtower")
+                .executes(CommandHandler::giveWatchtower))
             .then(CommandManager.literal("removetower")
                 .executes(CommandHandler::removeTower))
             .then(CommandManager.literal("listtowers")
@@ -76,6 +87,9 @@ public class CommandHandler {
                     .executes(CommandHandler::setWorkplace)))
             .then(CommandManager.literal("setup_workplaces")
                 .executes(CommandHandler::setupWorkplaces))
+            .then(CommandManager.literal("expedition")
+                .then(CommandManager.literal("setgate")
+                    .executes(CommandHandler::setExpeditionGate)))
             .then(CommandManager.literal("reset-economy")
                 .executes(CommandHandler::resetEconomy))
             .then(CommandManager.literal("clearnpcs")
@@ -104,6 +118,26 @@ public class CommandHandler {
                         .executes(CommandHandler::setSpeedBaseline)))
                 .then(CommandManager.literal("status")
                     .executes(CommandHandler::speedStatus)))
+            .then(CommandManager.literal("autodrop")
+                .then(CommandManager.literal("on")
+                    .executes(ctx -> setAutoDrop(ctx, true)))
+                .then(CommandManager.literal("off")
+                    .executes(ctx -> setAutoDrop(ctx, false))))
+            // MS8 Streamer-Konsole: Pause, Chaos senken, Test-Spawns
+            .then(CommandManager.literal("pause")
+                .executes(ctx -> setPaused(ctx, true)))
+            .then(CommandManager.literal("resume")
+                .executes(ctx -> setPaused(ctx, false)))
+            .then(CommandManager.literal("remove")
+                .then(CommandManager.argument("amount", IntegerArgumentType.integer(1, 1000))
+                    .executes(CommandHandler::removeChaos)))
+            .then(CommandManager.literal("test")
+                .then(CommandManager.argument("type", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        for (String t : TEST_SPAWN_TYPES) builder.suggest(t);
+                        return builder.buildFuture();
+                    })
+                    .executes(CommandHandler::testSpawn)))
         );
     }
 
@@ -200,6 +234,33 @@ public class CommandHandler {
         }
     }
 
+    private static int forceBossWave(CommandContext<ServerCommandSource> context) {
+        try {
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+            ChaosManager chaosManager = ChaosMod.getChaosManager();
+            SpawnHandler spawnHandler = ChaosMod.getSpawnHandler();
+
+            int chaosLevel = Math.max(1, chaosManager.getChaosLevel());
+
+            spawnHandler.getWaveManager().forceStartBossWave(
+                player.getServerWorld(),
+                player,
+                chaosLevel
+            );
+
+            context.getSource().sendFeedback(
+                () -> Text.literal("§4§lForcing boss wave (Wave 5) with chaos level: §e" + chaosLevel),
+                true
+            );
+
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error forcing boss wave", e);
+            return 0;
+        }
+    }
+
     private static int setNight(CommandContext<ServerCommandSource> context) {
         try {
             ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
@@ -263,6 +324,23 @@ public class CommandHandler {
             ChaosMod.LOGGER.error("Error setting village", e);
             return 0;
         }
+    }
+
+    /**
+     * MG4: Weicher Neustart nach Game-Over (/chaos newvillage, auch Chat-Knopf "[Neues Dorf]").
+     * NPCs/Türme/Upgrades bleiben, Ressourcen -50%.
+     *
+     * @param context Command-Kontext
+     * @return 1 bei Erfolg, 0 bei Fehler
+     */
+    private static int newVillage(CommandContext<ServerCommandSource> context) {
+        String error = GameOverManager.getInstance().startNewVillage(context.getSource().getServer());
+        if (error != null) {
+            context.getSource().sendError(Text.literal("§c" + error));
+            return 0;
+        }
+        context.getSource().sendFeedback(() -> Text.literal("§aNeues Dorf gestartet."), true);
+        return 1;
     }
 
     private static int resetVillage(CommandContext<ServerCommandSource> context) {
@@ -356,6 +434,28 @@ public class CommandHandler {
         }
     }
 
+    private static int giveWatchtower(CommandContext<ServerCommandSource> context) {
+        try {
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+
+            var watchtowerItem = WatchtowerItemHelper.createWatchtowerItem();
+            player.giveItemStack(watchtowerItem);
+
+            context.getSource().sendFeedback(
+                () -> Text.literal("§a[TD] Given Wachturm Kit!")
+                    .append("\n§eCost: §f" + WatchtowerItemHelper.getCostDescription())
+                    .append("\n§eRight-click on ground to place!"),
+                true
+            );
+
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error giving watchtower", e);
+            return 0;
+        }
+    }
+
     private static int giveTower(CommandContext<ServerCommandSource> context) {
         try {
             ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
@@ -364,8 +464,11 @@ public class CommandHandler {
             // Parse tower type
             TowerType type = TowerType.fromString(typeStr);
             if (type == null) {
+                String validTypes = java.util.Arrays.stream(TowerType.values())
+                    .map(TowerType::getId)
+                    .collect(java.util.stream.Collectors.joining(", "));
                 context.getSource().sendError(
-                    Text.literal("§cInvalid tower type! Valid types: archer, cannon")
+                    Text.literal("§cInvalid tower type! Valid types: " + validTypes)
                 );
                 return 0;
             }
@@ -540,6 +643,32 @@ public class CommandHandler {
         } catch (Exception e) {
             context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
             ChaosMod.LOGGER.error("Error toggling scoreboard", e);
+            return 0;
+        }
+    }
+
+    // ===== EXPEDITION SYSTEM COMMANDS =====
+
+    /**
+     * Setzt den Expeditions-Marker auf die Spieler-Position (analog setworkplace)
+     * Usage: /chaos expedition setgate
+     */
+    private static int setExpeditionGate(CommandContext<ServerCommandSource> context) {
+        try {
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+            BlockPos pos = player.getBlockPos();
+
+            com.chaosstream.npc.expedition.ExpeditionManager.getInstance().setGate(pos);
+
+            context.getSource().sendFeedback(
+                () -> Text.literal(String.format("§a✓ Expeditions-Marker gesetzt bei X: %d, Y: %d, Z: %d",
+                    pos.getX(), pos.getY(), pos.getZ())),
+                true
+            );
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error setting expedition gate", e);
             return 0;
         }
     }
@@ -870,6 +999,17 @@ public class CommandHandler {
         return 1;
     }
 
+    private static int setAutoDrop(CommandContext<ServerCommandSource> context, boolean enabled) {
+        ChaosSettingsManager settings = ChaosSettingsManager.getInstance();
+        settings.setAutoDropEnabled(enabled);
+
+        context.getSource().sendFeedback(
+            () -> Text.literal("§e[Chaos] Auto-Drop " + (enabled ? "§aAKTIVIERT" : "§cDEAKTIVIERT") + "§e."),
+            true
+        );
+        return 1;
+    }
+
     private static int setSpeed(CommandContext<ServerCommandSource> context, boolean enabled) {
         ChaosSettingsManager settings = ChaosSettingsManager.getInstance();
         settings.setSpeedModeEnabled(enabled);
@@ -930,5 +1070,68 @@ public class CommandHandler {
             false
         );
         return 1;
+    }
+
+    private static int setPaused(CommandContext<ServerCommandSource> context, boolean paused) {
+        ChaosSettingsManager settings = ChaosSettingsManager.getInstance();
+        settings.setPaused(paused);
+
+        MinecraftServer srv = context.getSource().getServer();
+        // Speed-Effekte bei Pause sofort entfernen; bei Resume übernimmt das nächste 10s-Update
+        if (paused && srv != null && TickRateManager.getInstance().isEnabled()) {
+            TickRateManager.getInstance().removeAllEffects(srv);
+        }
+
+        context.getSource().sendFeedback(
+            () -> Text.literal(paused
+                ? "§e[Chaos] §6⏸ PAUSE §e- Wellen, Chaos-Check, Auto-Drop und Speed-Effekte eingefroren."
+                : "§e[Chaos] §a▶ WEITER §e- Pause aufgehoben."),
+            true
+        );
+        return 1;
+    }
+
+    private static int removeChaos(CommandContext<ServerCommandSource> context) {
+        int amount = IntegerArgumentType.getInteger(context, "amount");
+        ChaosManager chaosManager = ChaosMod.getChaosManager();
+        int newLevel = Math.max(0, chaosManager.getChaosLevel() - amount);
+        chaosManager.setChaosLevel(newLevel);
+
+        context.getSource().sendFeedback(
+            () -> Text.literal("§aChaos um " + amount + " gesenkt. Aktuell: §e" + newLevel),
+            true
+        );
+        return 1;
+    }
+
+    private static int testSpawn(CommandContext<ServerCommandSource> context) {
+        try {
+            ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+            String name = player.getName().getString();
+            String type = StringArgumentType.getString(context, "type").toLowerCase();
+            SpawnHandler spawnHandler = ChaosMod.getSpawnHandler();
+
+            switch (type) {
+                case "creeper" -> spawnHandler.queueCreeperSpawn(name);
+                case "lootbox" -> spawnHandler.queueLootboxSpawn(name);
+                case "tnt" -> spawnHandler.queueTNTSpawn(name, 1, 80);
+                case "lightning" -> spawnHandler.queueLightningStrike(name);
+                case "food" -> spawnHandler.queueFoodSpawn(name);
+                case "surprise" -> spawnHandler.queueSurpriseEvent(name);
+                case "support" -> spawnHandler.queueSupportGolem(name);
+                default -> {
+                    context.getSource().sendError(Text.literal("§cUnbekannter Test-Typ! Gültig: "
+                        + String.join(", ", TEST_SPAWN_TYPES)));
+                    return 0;
+                }
+            }
+
+            context.getSource().sendFeedback(() -> Text.literal("§a[Test] " + type + " ausgelöst."), false);
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendError(Text.literal("§cError: " + e.getMessage()));
+            ChaosMod.LOGGER.error("Error bei Test-Spawn", e);
+            return 0;
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.chaosstream;
 
+import com.chaosstream.baseupgrade.BaseUpgradeManager;
 import com.chaosstream.network.NetworkHandler;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
@@ -39,9 +40,12 @@ public class ChaosMod implements ModInitializer {
     private static SpawnHandler spawnHandler;
     private static TowerManager towerManager;
     private static TowerAttackLogic towerAttackLogic;
+    private static WatchtowerManager watchtowerManager;
     private static StatsManager statsManager;
     private static ScoreboardManager scoreboardManager;
     private static WallBlueprintManager wallBlueprintManager;
+    private static GravestoneManager gravestoneManager;
+    private static BaseUpgradeManager baseUpgradeManager;
 
     // Neue Economy-Manager
     private static NPCManager npcManager;
@@ -68,12 +72,18 @@ public class ChaosMod implements ModInitializer {
         fileWatcher = new FileWatcher(chaosManager, spawnHandler);
         towerManager = new TowerManager();
         towerAttackLogic = new TowerAttackLogic(towerManager);
+        watchtowerManager = new WatchtowerManager();
         statsManager = StatsManager.getInstance(); // Singleton
         scoreboardManager = new ScoreboardManager();
         wallBlueprintManager = WallBlueprintManager.getInstance();
+        gravestoneManager = GravestoneManager.getInstance();
 
         // Initialize Player-Level-System
         PlayerStatsManager.getInstance().init();
+
+        // Initialize Base-Upgrade-System
+        baseUpgradeManager = BaseUpgradeManager.getInstance();
+        baseUpgradeManager.syncVillageManagerBonus();
 
         // Initialize Economy-Systeme
         npcManager = NPCManager.getInstance();
@@ -86,6 +96,11 @@ public class ChaosMod implements ModInitializer {
         // Register tower placement handler
         TowerPlacementHandler placementHandler = new TowerPlacementHandler(towerManager, villageManager);
         placementHandler.register();
+
+        // Register watchtower placement handler
+        WatchtowerPlacementHandler watchtowerPlacementHandler =
+            new WatchtowerPlacementHandler(watchtowerManager, towerManager, villageManager);
+        watchtowerPlacementHandler.register();
 
         // Register commands
         CommandRegistrationCallback.EVENT.register(CommandHandler::register);
@@ -124,17 +139,7 @@ public class ChaosMod implements ModInitializer {
         ServerLifecycleEvents.SERVER_STOPPING.register(stoppingServer -> {
             LOGGER.info("Server stopping - Stopping file watcher...");
             fileWatcher.stop();
-            chaosManager.save();
-            villageManager.save();
-            towerManager.save();
-            wallBlueprintManager.save();
-
-            // Speichere Economy-Daten
-            npcManager.saveNPCs();
-            resourceManager.saveResources();
-            revivalManager.saveQueue();
-            workplaceManager.saveWorkplaces();
-            classChangeManager.saveCooldowns();
+            saveAll("Server-Stop");
 
             // CLEANUP: Entferne alle Entities und BossBars für sauberen Neustart
             npcManager.despawnAllWorkers(stoppingServer);
@@ -151,6 +156,10 @@ public class ChaosMod implements ModInitializer {
             joinServer.execute(() -> {
                 PlayerStatsManager.getInstance().onPlayerJoin(joinPlayer);
                 NetworkHandler.sendPlayerStatsToClient(joinPlayer);
+
+                // Base-Upgrade: Buffs wiederherstellen + aktuellen Status senden
+                baseUpgradeManager.applyGeneralBuffsToEntity(joinPlayer);
+                NetworkHandler.sendBaseUpgradeDataToAllClients(joinServer);
             });
         });
 
@@ -173,6 +182,7 @@ public class ChaosMod implements ModInitializer {
 
         // Register tick events for monster spawning, tower attacks, scoreboard, and stats
         ServerTickEvents.END_SERVER_TICK.register(tickServer -> {
+            autosaveTick(tickServer); // MB2: zentraler Autosave
             spawnHandler.onServerTick(tickServer, chaosManager);
 
             // Process tower attacks and player door handling for all worlds
@@ -183,6 +193,7 @@ public class ChaosMod implements ModInitializer {
 
             // Economy-System Ticks
             dayNightManager.tick(tickServer);           // Tag/Nacht-Wechsel
+            NightDirector.getInstance().tick(tickServer); // Nacht-Regie (MG1/2/3/6/7)
             resourceManager.tick(tickServer);           // Produktions-Ketten
             revivalManager.tick(tickServer);            // Revival-System
 
@@ -190,20 +201,31 @@ public class ChaosMod implements ModInitializer {
             SurpriseEventManager.getInstance().tick(tickServer);
             TemporaryEntityManager.getInstance().tick(tickServer);
             BoostManager.getInstance().tick(tickServer);
+            com.chaosstream.util.CameraMoment.tick(tickServer);
 
             // Follower-System Ticks
+            // HINWEIS: tickFollowerMovement entfernt - FollowPlayerGoal ist die einzige Steuerung
             com.chaosstream.npc.FollowerManager followerManager = com.chaosstream.npc.FollowerManager.getInstance();
             followerManager.tickResourceGeneration(tickServer);
-            followerManager.tickFollowerMovement(tickServer);  // Direkte Navigation (umgeht Brain-System)
 
-            // BossBar-Update nur jede Sekunde (Performance)
+            // BossBar-Update + Follower-HUD-Update jede Sekunde (Performance)
             if (tickServer.getTicks() % 20 == 0) {
                 followerManager.updateBossBars(tickServer);
+                // HP-Daten für alle Spieler mit Followern aktualisieren
+                for (net.minecraft.server.network.ServerPlayerEntity p : tickServer.getPlayerManager().getPlayerList()) {
+                    NPCManager.getInstance().sendFollowerHUD(p);
+                }
             }
 
             // Nametag DataTracker Sync (2x pro Sekunde für flüssige HP/Activity Updates)
             if (tickServer.getTicks() % 10 == 0) {
                 com.chaosstream.npc.NPCManager.getInstance().tickSyncedData();
+            }
+
+            // Periodischer NPC-Save (alle 30s, nur wenn Änderungen vorliegen)
+            // Ersetzt den Voll-Save bei jedem XP-Gewinn (Performance-Hotspot)
+            if (tickServer.getTicks() % 600 == 0) {
+                NPCManager.getInstance().saveIfDirty();
             }
 
             // Update scoreboard
@@ -215,11 +237,30 @@ public class ChaosMod implements ModInitializer {
             // Player-Level-System Tick (REGEN + Cleanup)
             PlayerStatsManager.getInstance().tick(tickServer);
 
+            // Base-Upgrade-System Tick (Mauer-Regen + Pending-Cleanup)
+            baseUpgradeManager.tick(tickServer);
+
+            // Grabsteine nachholen, sobald ein Village-Core existiert (alle 10s)
+            if (tickServer.getTicks() % 200 == 0) {
+                gravestoneManager.flushPendingIfAny(tickServer);
+            }
+
+            // Expeditions-System: fällige Expeditionen auflösen (alle 1s, timestamp-basiert)
+            if (tickServer.getTicks() % 20 == 0) {
+                com.chaosstream.npc.expedition.ExpeditionManager.getInstance().tick(tickServer);
+            }
+
+            // Export viewer-npcs.json für !stats / !mynpc (alle 5s, nur bei Änderungen)
+            if (tickServer.getTicks() % 100 == 0) {
+                com.chaosstream.npc.ViewerNpcExporter.export(NPCManager.getInstance());
+            }
+
             // Export stats for OBS
             statsManager.exportStatsToJson(tickServer);
 
             // Speed-Modus-Update alle 200 Ticks (10s): Effekte erneuern + Level prüfen
-            if (tickServer.getTicks() % 200 == 0 && TickRateManager.getInstance().isEnabled()) {
+            if (tickServer.getTicks() % 200 == 0 && TickRateManager.getInstance().isEnabled()
+                    && !ChaosSettingsManager.getInstance().isPaused()) {
                 StreamStatsReader.StreamStats stats = StreamStatsReader.getInstance().readStats();
                 if (stats != null) {
                     TickRateManager.getInstance().updateFromChatSpeed(stats.chatMessagesPerMinute, tickServer);
@@ -239,12 +280,22 @@ public class ChaosMod implements ModInitializer {
                 }
             }
 
+            // NPC erledigt den Boss → Kamera-Moment
+            if (com.chaosstream.boss.BossFightManager.getInstance().isActiveBoss(entity.getUuid())
+                && damageSource.getAttacker() instanceof com.chaosstream.npc.entity.CustomWorkerEntity slayer) {
+                WorkerNPC npc = npcManager.getWorkerByEntityUUID(slayer.getUuid());
+                if (npc != null) {
+                    com.chaosstream.util.CameraMoment.bossKill(slayer, npc.getViewerName(), entity.getName().getString());
+                }
+            }
+
             // Spieler-Tod → Level-Reset
             if (entity instanceof net.minecraft.server.network.ServerPlayerEntity deadPlayer) {
                 PlayerStatsManager.getInstance().resetOnDeath(deadPlayer);
                 NetworkHandler.sendPlayerStatsToClient(deadPlayer);
             }
 
+            if (entity instanceof net.minecraft.entity.mob.Monster) NightLogSummary.countKill();
             // Monster-Kill → XP für angreifenden Spieler
             if (entity instanceof HostileEntity && !(entity instanceof net.minecraft.server.network.ServerPlayerEntity)) {
                 net.minecraft.entity.Entity attacker = damageSource.getAttacker();
@@ -253,19 +304,102 @@ public class ChaosMod implements ModInitializer {
                     PlayerStatsManager.getInstance().awardXP(killer, xp);
                     NetworkHandler.sendPlayerStatsToClient(killer);
                 }
+
+                // Elite-Affix-Hook: EXPLOSIVE-Mobs explodieren beim Tod
+                MobAffixManager.onMobDeath((LivingEntity) entity);
+
+                // Kommandant-Tod: dramatischer Stream-Moment (Partikel + Sound)
+                if (entity instanceof net.minecraft.entity.mob.MobEntity mob
+                    && mob.getCommandTags().contains("chaos_commander")
+                    && entity.getWorld() instanceof ServerWorld serverWorld) {
+                    serverWorld.spawnParticles(net.minecraft.particle.ParticleTypes.ANGRY_VILLAGER,
+                        entity.getX(), entity.getY() + 1.0, entity.getZ(), 20, 0.5, 0.5, 0.5, 0.1);
+                    serverWorld.playSound(null, entity.getBlockPos(),
+                        net.minecraft.sound.SoundEvents.ENTITY_EVOKER_CAST_SPELL,
+                        net.minecraft.sound.SoundCategory.HOSTILE, 1.0f, 0.7f);
+                }
             }
         });
 
-        // TODO: NPC Defense-Stat (Damage-Reduktion)
-        // Die modifyDefense() Methode existiert bereits in StatApplicationManager.java
-        // Aber Fabric bietet kein passendes Event für Damage-Modifikation vor Anwendung
-        // Mögliche Lösungen für die Zukunft:
-        // 1. Custom Mixin für LivingEntity.damage()
-        // 2. Armor-Attribute erhöhen basierend auf DEFENSE-Stat
-        // 3. Regelmäßige passive Heilung als Damage-Mitigation
-        // Für jetzt: DEFENSE-Stat wird gespeichert aber nicht angewendet
+        // HINWEIS: NPC Defense-Stat wird via GENERIC_ARMOR Attribut angewendet
+        // (siehe StatApplicationManager.applyAttributeModifiers - 1 Armor-Punkt pro DEF-Punkt)
 
         LOGGER.info("Chaos Stream Mod initialized!");
+    }
+
+    // ===== MB2: Autosave =====
+    private static final int AUTOSAVE_INTERVAL_TICKS = 20 * 60; // alle 60 s
+    private static int autosaveCounter = 0;
+    private static String lastWavePhase = "INACTIVE";
+    private static long lastDay = -1;
+
+    /**
+     * Speichert alle Spielstände (läuft auf dem Server-Thread).
+     * Schreibt atomar (DataFiles), ein Absturz verliert höchstens die letzten 60 s.
+     *
+     * @param reason Anlass fürs Log
+     */
+    public static void saveAll(String reason) {
+        long start = System.currentTimeMillis();
+        try {
+            chaosManager.save();
+            villageManager.save();
+            towerManager.save();
+            watchtowerManager.save();
+            wallBlueprintManager.save();
+            gravestoneManager.save();
+            baseUpgradeManager.save();
+
+            // Economy-/NPC-Daten
+            npcManager.saveNPCs();
+            resourceManager.saveResources();
+            revivalManager.saveQueue();
+            workplaceManager.saveWorkplaces();
+            classChangeManager.saveCooldowns();
+            PlayerStatsManager.getInstance().saveStats();
+            com.chaosstream.npc.expedition.ExpeditionManager.getInstance().saveExpeditions();
+        } catch (Exception e) {
+            // Autosave darf den Server nie crashen
+            LOGGER.error("Speichern ({}) fehlgeschlagen: {}", reason, e.getMessage(), e);
+        }
+        LOGGER.debug("Gespeichert ({}) in {} ms", reason, System.currentTimeMillis() - start);
+    }
+
+    /**
+     * Autosave alle 60 s sowie nach jeder Welle (Phasenwechsel) und jedem Tageswechsel.
+     */
+    private static void autosaveTick(MinecraftServer tickServer) {
+        String reason = null;
+
+        if (++autosaveCounter >= AUTOSAVE_INTERVAL_TICKS) {
+            reason = "Intervall";
+        }
+
+        WaveManager waveManager = getWaveManager();
+        if (waveManager != null) {
+            String phase = waveManager.getCurrentPhase();
+            if (!phase.equals(lastWavePhase)) {
+                // Welle vorbei → Cooldown/Finished/Inactive
+                if (phase.startsWith("COOLDOWN") || phase.equals("FINISHED") || phase.equals("INACTIVE")) {
+                    reason = "Wellen-Ende";
+                }
+                lastWavePhase = phase;
+            }
+        }
+
+        ServerWorld overworld = tickServer.getOverworld();
+        if (overworld != null) {
+            long day = overworld.getTimeOfDay() / 24000L;
+            if (lastDay >= 0 && day != lastDay) {
+                reason = "Tageswechsel";
+            }
+            lastDay = day;
+        }
+
+        if (reason != null) {
+            autosaveCounter = 0;
+            saveAll(reason);
+        }
     }
 
     public static ChaosManager getChaosManager() {
@@ -284,8 +418,20 @@ public class ChaosMod implements ModInitializer {
         return wallBlueprintManager;
     }
 
+    public static GravestoneManager getGravestoneManager() {
+        return gravestoneManager;
+    }
+
+    public static BaseUpgradeManager getBaseUpgradeManager() {
+        return baseUpgradeManager;
+    }
+
     public static TowerManager getTowerManager() {
         return towerManager;
+    }
+
+    public static WatchtowerManager getWatchtowerManager() {
+        return watchtowerManager;
     }
 
     public static StatsManager getStatsManager() {

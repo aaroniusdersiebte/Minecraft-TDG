@@ -137,6 +137,11 @@ public class ChaosCheckManager {
             return;
         }
 
+        if (ChaosSettingsManager.getInstance().isPaused()) {
+            LOGGER.info("Chaos-Check übersprungen - Pause aktiv.");
+            return;
+        }
+
         if (checkInProgress) {
             LOGGER.warn("Chaos-Check bereits in Bearbeitung!");
             return;
@@ -450,7 +455,7 @@ public class ChaosCheckManager {
 
             // Schreibe Datei
             File file = new File("chaos-check-result.json");
-            try (FileWriter writer = new FileWriter(file)) {
+            try (java.io.Writer writer = com.chaosstream.util.DataFiles.atomicWriter(file)) {
                 GSON.toJson(root, writer);
             }
 

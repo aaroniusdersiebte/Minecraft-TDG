@@ -1,6 +1,9 @@
 package com.chaosstream.network;
 
 import com.chaosstream.*;
+import com.chaosstream.baseupgrade.BaseUpgradeManager;
+import com.chaosstream.baseupgrade.BaseUpgradeOption;
+import com.chaosstream.baseupgrade.PendingBaseUpgrade;
 import com.chaosstream.economy.ResourceFlowTracker;
 import com.chaosstream.economy.ResourceManager;
 import com.chaosstream.economy.ResourceType;
@@ -40,6 +43,7 @@ import java.util.stream.Collectors;
 public class NetworkHandler {
     private static final Logger LOGGER = LoggerFactory.getLogger("chaosstream-network");
     public static final Identifier TOGGLE_FOLLOWER_MODE_PACKET_ID = new Identifier("chaosstream", "toggle_follower_mode");
+    public static final Identifier TRIGGER_SLOWMO_PACKET_ID = new Identifier("chaosstream", "trigger_slowmo");
 
     // Packet IDs für HUD-Features
     public static final Identifier CHAOS_FACTOR_PACKET_ID = ChaosFactorPacket.ID;
@@ -71,6 +75,53 @@ public class NetworkHandler {
             RequestVillageDataPacket.ID,
             (server, player, handler, buf, responseSender) -> {
                 server.execute(() -> sendVillageDataToClient(player));
+            }
+        );
+
+        // Request-Handler für Map-Daten (MAP-Tab im Village Terminal)
+        ServerPlayNetworking.registerGlobalReceiver(
+            RequestMapDataPacket.ID,
+            (server, player, handler, buf, responseSender) -> {
+                server.execute(() -> sendMapDataToClient(player));
+            }
+        );
+
+        // Handler für Patrol-Command aus dem MAP-Tab (Klick auf Zielpunkt)
+        ServerPlayNetworking.registerGlobalReceiver(
+                PatrolCommandPacket.ID,
+                (server, player, handler, buf, responseSender) -> {
+                    PatrolCommandPacket packet = PatrolCommandPacket.read(buf);
+                    server.execute(() -> handlePatrolCommand(player, packet));
+                }
+        );
+
+        // Handler für Turm-Upgrade aus dem TÜRME-Tab (MG5) - Validierung komplett server-seitig
+        ServerPlayNetworking.registerGlobalReceiver(
+                TowerUpgradePacket.ID,
+                (server, player, handler, buf, responseSender) -> {
+                    TowerUpgradePacket packet = TowerUpgradePacket.read(buf);
+                    server.execute(() -> {
+                        TowerUpgradeManager.tryUpgrade(player, packet.towerId);
+                        sendVillageDataToClient(player);
+                        sendEconomyDataToClient(player);
+                    });
+                }
+        );
+
+        // Request-Handler für Expeditions-Daten (EXPEDITION-Tab im Village Terminal)
+        ServerPlayNetworking.registerGlobalReceiver(
+            RequestExpeditionDataPacket.ID,
+            (server, player, handler, buf, responseSender) -> {
+                server.execute(() -> sendExpeditionDataToClient(player));
+            }
+        );
+
+        // Handler für Expeditions-Start aus dem EXPEDITION-Tab
+        ServerPlayNetworking.registerGlobalReceiver(
+            SendExpeditionPacket.ID,
+            (server, player, handler, buf, responseSender) -> {
+                SendExpeditionPacket packet = SendExpeditionPacket.read(buf);
+                server.execute(() -> handleSendExpedition(player, packet));
             }
         );
 
@@ -135,6 +186,78 @@ public class NetworkHandler {
                             sendPlayerStatsToClient(player);
                         }
                     });
+                }
+        );
+
+        // Handler für Base-Upgrade-Choice (C2S) - nur Operatoren dürfen wählen
+        ServerPlayNetworking.registerGlobalReceiver(
+                BaseUpgradeChoicePacket.ID,
+                (server, player, handler, buf, responseSender) -> {
+                    BaseUpgradeChoicePacket packet = BaseUpgradeChoicePacket.read(buf);
+                    server.execute(() -> {
+                        if (!player.hasPermissionLevel(2)) {
+                            player.sendMessage(net.minecraft.text.Text.literal(
+                                "§cNur der Host/Streamer (Operator) darf Base-Upgrades wählen!"), false);
+                            return;
+                        }
+                        boolean success = BaseUpgradeManager.getInstance().processChoice(packet.choice);
+                        if (success) {
+                            sendBaseUpgradeDataToAllClients(server);
+                        }
+                    });
+                }
+        );
+
+        // Handler für Mauer-Erfassung (C2S) - nur Operatoren dürfen erfassen (ersetzt /chaos setwall)
+        ServerPlayNetworking.registerGlobalReceiver(
+                WallCaptureRequestPacket.ID,
+                (server, player, handler, buf, responseSender) -> {
+                    WallCaptureRequestPacket packet = WallCaptureRequestPacket.read(buf);
+                    server.execute(() -> {
+                        if (!player.hasPermissionLevel(2)) {
+                            player.sendMessage(net.minecraft.text.Text.literal(
+                                "§cNur der Host/Streamer (Operator) darf die Mauer erfassen!"), false);
+                            return;
+                        }
+
+                        int radius = Math.max(5, Math.min(128, packet.radius));
+                        VillageManager villageManager = ChaosMod.getVillageManager();
+                        BlockPos center = villageManager.hasVillageCore()
+                            ? villageManager.getVillageCorePos()
+                            : player.getBlockPos();
+
+                        WallBlueprintManager.getInstance().setBlueprintFromWorld(player.getServerWorld(), center, radius);
+                        int count = WallBlueprintManager.getInstance().getBlueprintSize();
+
+                        player.sendMessage(net.minecraft.text.Text.literal(
+                            "§a[TD] Mauer erfasst: " + count + " Blöcke (Radius " + radius
+                                + ", Center " + center.toShortString() + ")"), false);
+                    });
+                }
+        );
+
+        // Handler für Zeitlupe-Trigger (Fenster-Öffnen im Client)
+        ServerPlayNetworking.registerGlobalReceiver(
+                TRIGGER_SLOWMO_PACKET_ID,
+                (server, player, handler, buf, responseSender) -> {
+                    server.execute(() -> com.chaosstream.util.SlowMotionEffect.trigger(server));
+                }
+        );
+
+        // Request-Handler für Command-State (COMMANDS-Tab im Village Terminal)
+        ServerPlayNetworking.registerGlobalReceiver(
+                RequestCommandStatePacket.ID,
+                (server, player, handler, buf, responseSender) -> {
+                    server.execute(() -> sendCommandStateToClient(player));
+                }
+        );
+
+        // Handler für Command-Ausführung aus dem COMMANDS-Tab
+        ServerPlayNetworking.registerGlobalReceiver(
+                ExecuteChaosCommandPacket.ID,
+                (server, player, handler, buf, responseSender) -> {
+                    ExecuteChaosCommandPacket packet = ExecuteChaosCommandPacket.read(buf);
+                    server.execute(() -> handleExecuteChaosCommand(server, player, packet));
                 }
         );
 
@@ -295,17 +418,38 @@ public class NetworkHandler {
             RevivalManager revivalManager = RevivalManager.getInstance();
 
             // Village Core Daten
-            BlockPos corePos = villageManager.getCorePosition();
+            // Ohne Core ist die Position null -> ORIGIN (sonst NPE beim Serialisieren)
+            BlockPos corePos = villageManager.getCorePosition() != null ? villageManager.getCorePosition() : BlockPos.ORIGIN;
             int coreHP = villageManager.getCoreHP();
             int coreMaxHP = villageManager.getMaxHP();
 
             // Tower-Daten sammeln
             List<VillageDataPacket.TowerData> towers = new ArrayList<>();
+            ResourceManager towerResources = ResourceManager.getInstance();
             for (Tower tower : towerManager.getAllTowers()) {
+                if (tower.getType() == null) continue;
+                // Kosten der nächsten Stufe (leer bei Max-Stufe) + Bezahlbarkeit
+                Map<String, Integer> cost = new LinkedHashMap<>();
+                boolean canAfford = !tower.isMaxLevel();
+                for (Map.Entry<ResourceType, Integer> entry
+                        : TowerLevelConfig.getUpgradeCost(tower.getType(), tower.getLevel() + 1).entrySet()) {
+                    cost.put(entry.getKey().name(), entry.getValue());
+                    if (towerResources.getResourceCount(entry.getKey()) < entry.getValue()) {
+                        canAfford = false;
+                    }
+                }
+                UUID owner = tower.getOwnerUUID();
+                boolean mayUpgrade = player.hasPermissionLevel(2) || owner == null || owner.equals(player.getUuid());
                 towers.add(new VillageDataPacket.TowerData(
+                    tower.getId(),
                     tower.getPosition(),
                     tower.getType().toString(),
-                    tower.getLevel()
+                    tower.getType().getDisplayName(),
+                    tower.getLevel(),
+                    TowerLevelConfig.MAX_LEVEL,
+                    cost,
+                    canAfford,
+                    mayUpgrade
                 ));
             }
 
@@ -332,6 +476,163 @@ public class NetworkHandler {
 
         } catch (Exception e) {
             LOGGER.error("Fehler beim Senden der Village-Daten an {}", player.getName().getString(), e);
+        }
+    }
+
+    /**
+     * Sendet Live-Positionen an Client (für MAP-Tab: Core, Spieler, NPCs)
+     */
+    public static void sendMapDataToClient(ServerPlayerEntity player) {
+        try {
+            VillageManager villageManager = ChaosMod.getVillageManager();
+            boolean hasCore = villageManager.hasVillageCore();
+            BlockPos corePos = hasCore ? villageManager.getVillageCorePos() : BlockPos.ORIGIN;
+
+            // Spieler in derselben Dimension wie der anfragende Spieler
+            List<MapDataPacket.PlayerEntry> players = new ArrayList<>();
+            for (ServerPlayerEntity other : player.getServer().getPlayerManager().getPlayerList()) {
+                if (other.getServerWorld() != player.getServerWorld()) {
+                    continue;
+                }
+                players.add(new MapDataPacket.PlayerEntry(
+                    other.getUuid(), other.getName().getString(), other.getBlockPos()
+                ));
+            }
+
+            // Aktive Worker-NPCs mit Live-Position
+            NPCManager npcManager = NPCManager.getInstance();
+            List<MapDataPacket.NpcEntry> npcs = new ArrayList<>();
+            for (WorkerNPC worker : npcManager.getAllWorkers()) {
+                if (worker.getState() != WorkerNPC.WorkerState.ACTIVE) {
+                    continue;
+                }
+                LivingEntity entity = npcManager.getEntity(worker.getEntityUUID());
+                if (entity == null || !entity.isAlive()) {
+                    continue;
+                }
+                npcs.add(new MapDataPacket.NpcEntry(
+                    worker.getUuid(),
+                    worker.getViewerName(),
+                    worker.getNpcClass().getDisplayName(),
+                    entity.getBlockPos(),
+                    (int) entity.getHealth(),
+                    (int) entity.getMaxHealth()
+                ));
+            }
+
+            MapDataPacket packet = new MapDataPacket(hasCore, corePos, players, npcs);
+            PacketByteBuf packetBuf = new PacketByteBuf(Unpooled.buffer());
+            packet.write(packetBuf);
+            ServerPlayNetworking.send(player, MapDataPacket.ID, packetBuf);
+
+        } catch (Exception e) {
+            LOGGER.error("Fehler beim Senden der Map-Daten an {}", player.getName().getString(), e);
+        }
+    }
+
+    /**
+     * Verarbeitet Patrol-Command aus dem MAP-Tab (Klick auf Zielpunkt)
+     */
+    private static void handlePatrolCommand(ServerPlayerEntity player, PatrolCommandPacket packet) {
+        try {
+            WorkerNPC worker = NPCManager.getInstance().getWorkerByUUID(packet.workerUUID);
+            if (worker == null || worker.getState() != WorkerNPC.WorkerState.ACTIVE) {
+                return;
+            }
+            worker.setPatrolTarget(packet.target);
+            LOGGER.debug("Patrol-Ziel gesetzt für {}: {}", worker.getViewerName(), packet.target);
+        } catch (Exception e) {
+            LOGGER.error("Fehler beim Verarbeiten des Patrol-Commands von {}", player.getName().getString(), e);
+        }
+    }
+
+    /**
+     * Sendet Freiwilligen-Pool + aktive Expeditionen an Client (EXPEDITION-Tab)
+     * Ungültige/veraltete Freiwillige (kein aktiver NPC, bereits unterwegs) werden hier gefiltert.
+     */
+    public static void sendExpeditionDataToClient(ServerPlayerEntity player) {
+        try {
+            com.chaosstream.npc.expedition.ExpeditionManager expeditionManager =
+                com.chaosstream.npc.expedition.ExpeditionManager.getInstance();
+            NPCManager npcManager = NPCManager.getInstance();
+
+            List<ExpeditionDataPacket.VolunteerEntry> volunteers = new ArrayList<>();
+            for (com.chaosstream.npc.expedition.ExpeditionVolunteer volunteer : expeditionManager.getVolunteers()) {
+                WorkerNPC worker = npcManager.getWorkerByUUID(volunteer.workerUuid());
+                if (worker == null || worker.getState() != WorkerNPC.WorkerState.ACTIVE || worker.isOnExpedition()) {
+                    continue;
+                }
+                volunteers.add(new ExpeditionDataPacket.VolunteerEntry(
+                    worker.getUuid(),
+                    worker.getViewerName(),
+                    worker.getNpcClass().getDisplayName(),
+                    worker.getLevel(),
+                    worker.getStats().getStat(NPCStat.STRENGTH),
+                    worker.getStats().getStat(NPCStat.DEFENSE),
+                    worker.getStats().getStat(NPCStat.VITALITY)
+                ));
+            }
+
+            long now = System.currentTimeMillis();
+            List<ExpeditionDataPacket.ActiveEntry> active = new ArrayList<>();
+            for (com.chaosstream.npc.expedition.ActiveExpedition expedition : expeditionManager.getActiveExpeditions()) {
+                List<String> memberNames = new ArrayList<>();
+                for (UUID memberUuid : expedition.getMemberUuids()) {
+                    WorkerNPC member = npcManager.getWorkerByUUID(memberUuid);
+                    memberNames.add(member != null ? member.getViewerName() : "?");
+                }
+                int remainingSeconds = (int) Math.max(0, (expedition.getEndsAt() - now) / 1000);
+                active.add(new ExpeditionDataPacket.ActiveEntry(
+                    expedition.getId(), expedition.getQuest().name(), memberNames, remainingSeconds));
+            }
+
+            ExpeditionDataPacket packet = new ExpeditionDataPacket(volunteers, active);
+            PacketByteBuf packetBuf = new PacketByteBuf(Unpooled.buffer());
+            packet.write(packetBuf);
+            ServerPlayNetworking.send(player, ExpeditionDataPacket.ID, packetBuf);
+        } catch (Exception e) {
+            LOGGER.error("Fehler beim Senden der Expeditions-Daten an {}", player.getName().getString(), e);
+        }
+    }
+
+    /**
+     * Verarbeitet Expeditions-Start aus dem EXPEDITION-Tab. Server validiert erneut (spec.md
+     * Abschnitt 3) über {@link com.chaosstream.npc.expedition.ExpeditionManager#startExpedition}.
+     */
+    private static void handleSendExpedition(ServerPlayerEntity player, SendExpeditionPacket packet) {
+        try {
+            NPCManager npcManager = NPCManager.getInstance();
+            List<WorkerNPC> members = new ArrayList<>();
+            for (UUID uuid : packet.workerUuids) {
+                WorkerNPC worker = npcManager.getWorkerByUUID(uuid);
+                if (worker != null) {
+                    members.add(worker);
+                }
+            }
+
+            com.chaosstream.npc.expedition.ExpeditionQuest quest;
+            try {
+                quest = com.chaosstream.npc.expedition.ExpeditionQuest.valueOf(packet.questName);
+            } catch (IllegalArgumentException e) {
+                LOGGER.warn("Unbekannte Expeditions-Quest von {}: {}", player.getName().getString(), packet.questName);
+                return;
+            }
+
+            Optional<com.chaosstream.npc.expedition.ActiveExpedition> started =
+                com.chaosstream.npc.expedition.ExpeditionManager.getInstance()
+                    .startExpedition(members, quest, System.currentTimeMillis());
+
+            if (started.isPresent()) {
+                player.sendMessage(net.minecraft.text.Text.literal(
+                    "§a✓ Expedition gestartet: " + quest.getDisplayName() + " (" + started.get().getPartySize() + " Mitglieder)"), false);
+            } else {
+                player.sendMessage(net.minecraft.text.Text.literal(
+                    "§cExpedition konnte nicht gestartet werden (NPCs nicht verfügbar)"), false);
+            }
+
+            sendExpeditionDataToClient(player);
+        } catch (Exception e) {
+            LOGGER.error("Fehler beim Verarbeiten des Expeditions-Starts von {}", player.getName().getString(), e);
         }
     }
 
@@ -430,9 +731,11 @@ public class NetworkHandler {
             int coreMaxHP = villageManager.getMaxHP();
             int coreHealthPercent = coreMaxHP > 0 ? (coreHP * 100 / coreMaxHP) : 100;
 
-            // Mauer-Status (vereinfacht)
-            int wallHealthPercent = 100;  // TODO: Berechnen aus WallBlueprintManager
-            int wallBlocksMissing = 0;    // TODO: Berechnen aus WallBlueprintManager
+            // Mauer-Status aus Blueprint (Soll- vs. Ist-Blöcke, 5s gecacht)
+            WallBlueprintManager.WallStatus wallStatus =
+                WallBlueprintManager.getInstance().getWallStatus(player.getServerWorld());
+            int wallHealthPercent = wallStatus.healthPercent();
+            int wallBlocksMissing = wallStatus.missingBlocks();
 
             // Tower-Count
             int towerCount = ChaosMod.getTowerManager().getTowerCount();
@@ -512,16 +815,16 @@ public class NetworkHandler {
     }
 
     /**
-     * Sendet Follower-Modus an einen Spieler (für HUD-Icon)
+     * Sendet Follower-Modus + Follower-Liste an einen Spieler (für HUD)
      */
-    public static void sendFollowerModeToClient(ServerPlayerEntity player, boolean isAggressive, int followerCount) {
-        FollowerModePacket packet = new FollowerModePacket(isAggressive, followerCount);
+    public static void sendFollowerModeToClient(ServerPlayerEntity player, boolean isAggressive, List<FollowerModePacket.FollowerInfo> followers) {
+        FollowerModePacket packet = new FollowerModePacket(isAggressive, followers);
         PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
         packet.write(buf);
 
         ServerPlayNetworking.send(player, FOLLOWER_MODE_PACKET_ID, buf);
         LOGGER.debug("Follower-Modus gesendet an {}: {} ({} Follower)",
-            player.getName().getString(), isAggressive ? "AGGRESSIVE" : "DEFENSIVE", followerCount);
+            player.getName().getString(), isAggressive ? "AGGRESSIVE" : "DEFENSIVE", followers.size());
     }
 
     // ===== NPC DETAIL SCREEN =====
@@ -750,6 +1053,107 @@ public class NetworkHandler {
         } catch (Exception e) {
             LOGGER.error("Fehler beim Senden der Player-Stats an {}", player.getName().getString(), e);
         }
+    }
+
+    // ===== BASE-UPGRADE =====
+
+    /**
+     * Sendet den aktuellen Base-Upgrade-Status an alle verbundenen Spieler.
+     * State ist global (nicht pro Spieler), daher immer Broadcast statt Einzelversand.
+     */
+    public static void sendBaseUpgradeDataToAllClients(net.minecraft.server.MinecraftServer server) {
+        try {
+            BaseUpgradeManager manager = BaseUpgradeManager.getInstance();
+
+            boolean hasPending = manager.hasPendingUpgrade();
+            List<BaseUpgradeDataPacket.BaseUpgradeOptionData> optionData = new ArrayList<>();
+
+            if (hasPending) {
+                PendingBaseUpgrade pending = manager.getPendingUpgrade();
+                if (pending != null) {
+                    for (BaseUpgradeOption opt : pending.getOptions()) {
+                        optionData.add(new BaseUpgradeDataPacket.BaseUpgradeOptionData(
+                            opt.getOptionId(),
+                            opt.getType().name(),
+                            opt.getGeneralBuffType() != null ? opt.getGeneralBuffType().name() : "",
+                            opt.getRarity().name(),
+                            opt.getRarity().getColorCode(),
+                            opt.getMagnitude(),
+                            opt.getDisplayString()
+                        ));
+                    }
+                }
+            }
+
+            BaseUpgradeDataPacket packet = new BaseUpgradeDataPacket(
+                manager.getLevel(), manager.getXP(), manager.getXpForNextLevel(),
+                manager.getWallTierIndex(), manager.getMaxTowerSlots(), manager.getWallHPBonus(),
+                manager.getDamageBoostPercent(), manager.getResourceYieldBonusPercent(), manager.getWallRegenPerInterval(),
+                hasPending, optionData
+            );
+
+            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+                PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+                packet.write(buf);
+                ServerPlayNetworking.send(player, BaseUpgradeDataPacket.ID, buf);
+            }
+        } catch (Exception e) {
+            LOGGER.error("Fehler beim Senden der Base-Upgrade-Daten", e);
+        }
+    }
+
+    // ===== COMMANDS-TAB (Village Terminal) =====
+
+    /**
+     * Sendet aktuellen Toggle-/Baseline-Status für das COMMANDS-Tab an Client
+     */
+    public static void sendCommandStateToClient(ServerPlayerEntity player) {
+        try {
+            ChaosSettingsManager settings = ChaosSettingsManager.getInstance();
+            ScoreboardManager scoreboardManager = ChaosMod.getScoreboardManager();
+
+            ChaosCommandStatePacket packet = new ChaosCommandStatePacket(
+                settings.isWavesEnabled(),
+                settings.isSpeedModeEnabled(),
+                settings.getSpeedBaseline(),
+                settings.isAutoDropEnabled(),
+                scoreboardManager.isEnabled(),
+                settings.isPaused(),
+                ChaosMod.getChaosManager() != null ? ChaosMod.getChaosManager().getChaosLevel() : 0,
+                ChaosMod.getWaveManager() != null ? ChaosMod.getWaveManager().getCurrentPhase() : "INACTIVE",
+                ChaosMod.getWaveManager() != null ? ChaosMod.getWaveManager().getCurrentWaveNumber() : 0,
+                TickRateManager.getInstance().getCurrentLevel()
+            );
+
+            PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+            packet.write(buf);
+            ServerPlayNetworking.send(player, ChaosCommandStatePacket.ID, buf);
+        } catch (Exception e) {
+            LOGGER.error("Fehler beim Senden des Command-States an {}", player.getName().getString(), e);
+        }
+    }
+
+    /**
+     * Führt einen /chaos-Subcommand aus, der über das COMMANDS-Tab ausgelöst wurde.
+     * Läuft über den bestehenden Brigadier-Dispatcher (CommandHandler.register),
+     * damit alle Argument-Validierungen und Berechtigungen unverändert greifen -
+     * keine duplizierte Command-Logik.
+     */
+    private static void handleExecuteChaosCommand(net.minecraft.server.MinecraftServer server,
+                                                    ServerPlayerEntity player, ExecuteChaosCommandPacket packet) {
+        try {
+            String fullCommand = "chaos " + packet.argsString;
+            server.getCommandManager().executeWithPrefix(player.getCommandSource(), fullCommand);
+        } catch (Exception e) {
+            LOGGER.error("Fehler beim Ausführen des Chaos-Commands '{}' für {}",
+                packet.argsString, player.getName().getString(), e);
+            player.sendMessage(net.minecraft.text.Text.literal("§cFehler beim Ausführen: " + e.getMessage()), false);
+        }
+
+        // UI-Refresh: betroffene Tabs sofort aktualisieren
+        sendCommandStateToClient(player);
+        sendEconomyDataToClient(player);
+        sendResourceFlowDataToClient(player);
     }
 
     /**
