@@ -2,6 +2,8 @@
   "key.chaosstream.open_defender_management": "Defender-Verwaltung öffnen",
   "key.chaosstream.open_command_center": "Kommando-Zentrale öffnen",
   "key.chaosstream.toggle_follower_mode": "Follower-Modus umschalten",
+  "key.chaosstream.base_upgrade": "Base-Upgrade öffnen",
+  "key.chaosstream.toggle_pause": "Pause / BRB umschalten",
   "category.chaosstream": "Chaos Stream Mod",
 
   "gui.chaosstream.defender_management.title": "Defender-Verwaltung",

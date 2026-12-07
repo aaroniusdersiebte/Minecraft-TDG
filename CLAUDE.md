@@ -56,7 +56,14 @@ This is **Chaos Stream Mod**, a Minecraft Fabric server mod for Minecraft 1.20.1
 
 ## Development Notes
 
-- The mod is **server-side only** (no client mod needed)
+- **Server + Client-Mod** (`fabric.mod.json`: `environment: "*"`, Entrypoints `ChaosMod` + `client/ChaosClient`)
+  - Die Mod registriert einen eigenen Entity-Typ (`npc/entity/ModEntities.CUSTOM_WORKER`) → Fabric-Registry-Sync
+    verlangt die Mod auch auf dem Client. **Vanilla-Clients können nicht joinen**; Zuschauer/Mitspieler brauchen die Mod.
+  - Nur mit Client-Mod: Worker-Renderer, HUD-Overlays (`client/hud/`: Speed-Meter, Chaos-Liste, Follower-Modus,
+    Player-XP, Ressourcenfluss, Viewer-Events, Glücksrad), Screens (Village-Terminal `H`, Player-Upgrades `L`,
+    Base-Upgrades, NPC-Details), Keybinds (`G` Follower-Modus), Netzwerkpakete (`network/`, `client/ClientNetworkHandler`)
+  - Rein serverseitig (wirken auch ohne Blick auf den Client): Chaos-Meter, Wellen, Spawns, Boss-Bars, Partikel/Sounds,
+    Scoreboard, Streamerbot/Visualizer-Dateischnittstelle, JSON-Persistenz, OBS-Export
 - Uses modern Minecraft 1.20.1 APIs with Fabric
 - Thread safety is critical due to file watcher thread
 - Wave system heavily relies on precise tick counting
@@ -64,6 +71,17 @@ This is **Chaos Stream Mod**, a Minecraft Fabric server mod for Minecraft 1.20.1
 - Loot generation for lootboxes is randomized and configurable
 - **Sound System** (NEW): Uses `ServerWorld.playSound()` API with long seed parameter (0L for default)
 - **Visual Effects** (NEW): Extensive particle systems (15+ particle types) and cosmetic lightning strikes
+- **Persistenz (MB2/3/9)**: Neue JSON-Dateien immer über `util/DataFiles` – `world(name)` für Spielstand
+  (`<level-name>/chaosstream/`, level-name aus `server.properties`), `exchange(name)` für Visualizer-Austausch (Root),
+  schreiben mit `DataFiles.atomicWriter(file)`, lesen mit `DataFiles.reader(file)` (.bak-Fallback).
+  Neue Manager in `ChaosMod.saveAll()` eintragen (Autosave 60 s / Wellen-Ende / Tageswechsel).
+- **Datei-IO async (MP2)**: `atomicWriter`/`DataFiles.writeAsync` serialisieren auf dem Aufrufer-Thread und
+  schreiben im Thread `ChaosStream-IO` (mehrfache Writes derselben Datei werden zusammengefasst). `DataFiles.reader()`
+  wartet auf ausstehende Writes derselben Datei; Server-Stop + JVM-Ende rufen `DataFiles.flush()`.
+  Wer direkt nach dem Speichern per `File.exists()`/`Files.read*` prüft (Tests!), vorher `DataFiles.flush()`.
+- **Tick-Profiler (MP1)**: `/chaos perf` (Ø/max ms pro Bereich, letzte 60 s; `/chaos perf reset`). Neue Tick-Aufrufe
+  in `ChaosMod` mit `TickProfiler.run("Name", () -> ...)` umschließen; NPC-KI wird in `CustomWorkerEntity.tickMovement` gemessen.
+- **NPC-Persistenz (MP3)**: `npcs.json`-Format in `npc/NPCPersistence` (toJson/fromJson), nicht mehr in `NPCManager`.
 - **Command Queue**: All viewer commands are queued and executed safely on server thread
 - **Enhanced Spawn Effects**: Every spawn type has unique particles, sounds, and visual feedback
 - **Live Statistics** (NEW): Real-time JSON-Export für OBS, In-Game Scoreboard (Sidebar), Leaderboards
@@ -75,7 +93,10 @@ This is **Chaos Stream Mod**, a Minecraft Fabric server mod for Minecraft 1.20.1
 - **Build**: `./gradlew build` (Linux/Mac) oder `gradlew.bat build` (Windows)
 - **Clean Build**: `./gradlew clean build` - löscht Zwischenprodukte und baut neu
 - **JAR Output**: `build/libs/chaos-stream-mod-1.0.0.jar`
-- **Test**: Keine Unit-Tests vorhanden - manuelles In-Game-Testing erforderlich
+- **Test**: `./gradlew test` – JUnit 5 + Mockito unter `src/test/java` (Logik-Tests: Chaos-Skalierung, Wellen, Targeting, Expeditionen, NPCManager). Gameplay zusätzlich manuell in-game testen
+  - Läuft über `fabric-loader-junit` (Knot + Access-Widener) im Ordner `build/test-run/` (wird je Lauf geleert).
+  - Tests, die `NPCClass`/Items/Blocks berühren: `@BeforeAll` → `TestBootstrap.init()` (sonst „Not bootstrapped" und
+    die Klasse ist für den ganzen Test-JVM vergiftet).
 
 ## Code Style Guidelines
 
@@ -244,6 +265,7 @@ Twitch/YT Chat -> Streamerbot -> Visualizer (Commands + Punkte) -> chaos-command
 | `!class [klasse]` | 0 | Wechselt Klasse des eigenen NPCs |
 | `!upgrade 1/2/3` | 0 | Waehlt Level-Up-Option |
 | `!points` | 0 | Zeigt Punktestand |
+| `!stats` / `!mynpc` | 0 | Eigener NPC: Klasse, Level, XP, Kills, Top-Stat, Status |
 | `!revive [npc]` | 10 | Wiederbelebt NPC |
 | `!surprise` | 10 | Gluecksrad |
 | `!support` | 10 | Temporaerer Iron Golem |
@@ -286,6 +308,64 @@ Wird vom Visualizer alle 5s geschrieben (`chaosExportInterval`).
 3. Bei neuem Level-Up: Chat-Nachricht `@User Level Up! Waehle: 1/2/3`
 4. User antwortet mit `!upgrade 1`
 5. Visualizer schreibt `levelup_choice` JSON -> Mod verarbeitet
+
+### viewer-npcs.json (Mod -> Visualizer)
+`ViewerNpcExporter` schreibt alle 5s (nur bei Änderungen) `{ "npcs": [ { viewer_name, class, level, xp,
+xp_next, kills, status, days_survived, streams, veteran_stars, top_stat?, top_stat_value? } ] }`; `status`: `alive|dead|expedition|inactive`.
+Basis für `!stats` / `!mynpc`.
+
+### command-results.json (Mod -> Visualizer, MZ1)
+Jede Visualizer-Command-Datei trägt `command_id` (= Dateinamen-Präfix `<ms>_<seq>`). Die Mod meldet
+über `viewer.CommandResultManager` (`success` / `fail(reasonCode)` / `queued`) je ID ein Ergebnis;
+Datei hält max. 100 Einträge / 10 Min, atomar geschrieben, liegt neben `pending-levelups.json`.
+```json
+{ "results": [ { "command_id": "1733590000000_007", "command": "levelup_choice", "viewer_name": "Bob",
+  "status": "failed", "success": false, "reason": "no_pending_levelup",
+  "message": "Du hast gerade kein offenes Level-Up.", "timestamp": 1733590000500 } ] }
+```
+- `status`: `ok` | `failed` (Visualizer erstattet abgebuchte Punkte) | `queued` (Zwischenstand, Endergebnis folgt).
+- `message` ist fertiger Chat-Text ohne `@User` und ohne §-Codes; Visualizer pollt alle 2 s
+  (`commandResultCheckInterval`), offene IDs verfallen nach 5 Min (`commandResultTimeoutMs`; queued: 60 Min).
+- Neue Commands: `commandId` aus `handleCommand` durchreichen und an jedem Abbruch-/Erfolgspfad melden.
+
+### overlay-state.json (Mod -> OBS/Visualizer, MO1–MO3)
+`overlay/OverlayStateExporter` schreibt jede Sekunde (nur bei Änderung, atomar) in den Server-Root:
+`version, timestamp, paused, chaos{level,multiplier,tier}, wave{number,max,phase,active,countdown_seconds,enabled},
+night{is_night,day,theme,warmup}, core{exists,hp,max,percent}, npcs{alive,dead,top[{rank,name,class,level,kills}]},
+events[{timestamp,type,icon,text}] (max 5, neuestes zuerst), night_summary{night,kills,npc_deaths,revives,mvp_*,
+chaos_start/end/delta,core_*,created_at,shown_until}|null`. `stream-overlay.html` liest nur diese Datei;
+`stream-stats.json` & Co. laufen unverändert weiter.
+- **Event-Ticker** (`overlay/EventTicker.add(type, icon, text)`, thread-safe): neue Ereignisse dort melden.
+  Gespeist aus FileWatcher (`onCommand`), ViewerEventManager, CameraMoment, WaveManager.startWave, NPC-Join, Game-Over.
+- **Nacht-Bilanz** (`overlay/NightSummary`): Start in `DayNightManager.onNightStart`, Ausgabe bei Tagesanbruch
+  (Titel über `CameraMoment.custom`, Chat, Ticker, Overlay-Karte 20 s); bei Game-Over verworfen.
+- **Show-Settings** in `chaos-settings.json`: `sound_volume` (0–1, jeder Mod-`playSound` läuft über
+  `util/SoundMix.v()` – neue Sounds bitte genauso!), `ambient_portal_sound`, `particle_quality` (low|medium|high,
+  `util/ParticleBudget` + `mixin/ServerWorldParticleMixin` skaliert alle Server-Partikel), `event_ticker_actionbar`.
+  Commands: `/chaos sound <0-100>|portal on|off`, `/chaos particles low|medium|high`, `/chaos ticker on|off`;
+  Knöpfe in der SHOW-Zeile des KONSOLE-Tabs.
+
+### Stream-Sicherheit (MS1–MS7, Paket `safety/`)
+- **Hook:** `FileWatcher.processCommandFile` ruft `StreamSafety.intercept(command, json)` vor `handleCommand`:
+  Klemmwerte (`CommandGuard.clamp`), Pause-Puffer, Schutzregeln, globaler Cooldown. Abgefangen → `fail`
+  (`cooldown`, `streamer_protected`, `paused_buffer_full`) bzw. `queued` im Pause-Puffer.
+  **Neue Zuschauer-Commands mit Zahlenfeldern → Klemmung in `CommandGuard.clamp` ergänzen.**
+- **Konfig:** `chaos-safety.json` (Root, eigene Datei, `StreamSafetyConfig`), `/chaos safety reload`.
+- **Pause (MS1):** `PauseController` (Flag weiter in `ChaosSettingsManager`), Bossbar „⏸ PAUSE“, Replay nach
+  Resume über `FileWatcher.replayCommand` (1 Befehl / 2 s). `PASS_THROUGH` = Befehle, die nie gepuffert werden.
+  Hotkey Pause-Taste → `/chaos pause toggle`.
+- **Schutzschild (MS3):** `StreamerShield` (ALLOW_DAMAGE): 3 s nach Teleport / erstem Zuschauer-TNT-Treffer
+  (TNT trägt Tag `chaos_viewer_tnt`), sichere Teleport-Ziele, TNT-Sperre bei Bosskampf / HP < 30 %.
+- **Not-Aus (MS4):** `/chaos panic` 2× in 5 s. **Selbsttest (MS5):** `/chaos selftest`, siehe `STREAM-CHECKLISTE.md`.
+- **Visualizer-Watchdog (MS6):** `VisualizerWatchdog.isOffline()` (chaos-input.json > 30 s) → Speed-Modus Normal.
+- **Backups (MS7):** `backups/backup-*.zip` (Welt + Root-JSONs), Session-Start + Dämmerung, 10 rollierend.
+  `/chaos rollback <n>` merkt nur vor (`backups/restore-pending.json`); eingespielt im Fabric-`preLaunch`
+  (`BackupRestorePreLaunch`), alter Stand → `backups/pre-rollback-*`.
+
+### Treue-Belohnung
+`ViewerLoyalty` zählt Streams pro Zuschauer in `viewer-loyalty.json` (neuer Stream nach 6h Pause; überlebt
+Permadeath). Ab 3/5/10 Streams 1/2/3 Sterne im Namensschild. `days_survived` (npcs.json) zählt pro NPC bei
+Sonnenaufgang, im Namensschild als `☀N`.
 
 ### pending-levelups.json Format (Mod -> Visualizer)
 ```json

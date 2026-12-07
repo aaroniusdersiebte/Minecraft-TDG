@@ -8,6 +8,8 @@ import com.chaosstream.economy.ResourceManager;
 import com.chaosstream.economy.WorkplaceManager;
 import com.chaosstream.player.PlayerStatsManager;
 import com.chaosstream.revival.RevivalManager;
+import com.chaosstream.util.DataFiles;
+import com.chaosstream.util.TickProfiler;
 import com.chaosstream.viewer.ViewerEventManager;
 import com.chaosstream.viewer.SurpriseEventManager;
 import com.chaosstream.viewer.TemporaryEntityManager;
@@ -104,6 +106,8 @@ public class ChaosMod implements ModInitializer {
 
         // Register commands
         CommandRegistrationCallback.EVENT.register(CommandHandler::register);
+        // MS1–MS7 Stream-Sicherheit: Pause-Puffer, Klemmwerte, Schutzschild, Not-Aus, Selbsttest, Backups
+        com.chaosstream.safety.StreamSafety.init(fileWatcher::replayCommand);
 
         // Register server lifecycle events
         // Initialisiere Settings + Speed-System beim Mod-Start
@@ -140,6 +144,7 @@ public class ChaosMod implements ModInitializer {
             LOGGER.info("Server stopping - Stopping file watcher...");
             fileWatcher.stop();
             saveAll("Server-Stop");
+            DataFiles.flush(); // MP2: ausstehende Writes vor dem Despawn auf die Platte
 
             // CLEANUP: Entferne alle Entities und BossBars für sauberen Neustart
             npcManager.despawnAllWorkers(stoppingServer);
@@ -148,6 +153,9 @@ public class ChaosMod implements ModInitializer {
             // Server-Referenz zurücksetzen
             server = null;
         });
+
+        // MP2: Saves aus dem Despawn-Cleanup ebenfalls abschließen (Welt-Neustart im Singleplayer)
+        ServerLifecycleEvents.SERVER_STOPPED.register(stoppedServer -> DataFiles.flush());
 
         // Player-Join: Attribute wiederherstellen + Stats an Client senden
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register((handler, sender, joinServer) -> {
@@ -180,93 +188,123 @@ public class ChaosMod implements ModInitializer {
             npcManager.despawnAllWorkers(disconnectServer);
         });
 
+        // MP1: Vanilla-Weltticks messen (enthält Entity-Ticks inkl. NPC-KI, Mobs, Chunks)
+        final java.util.Map<ServerWorld, Long> worldTickStart = new java.util.IdentityHashMap<>();
+        ServerTickEvents.START_WORLD_TICK.register(world -> worldTickStart.put(world, System.nanoTime()));
+        ServerTickEvents.END_WORLD_TICK.register(world -> {
+            Long start = worldTickStart.remove(world);
+            if (start != null) {
+                TickProfiler.record("Welt: " + world.getRegistryKey().getValue().getPath(), System.nanoTime() - start);
+            }
+        });
+        ServerTickEvents.START_SERVER_TICK.register(tickServer -> TickProfiler.beginTick(tickServer.getTicks()));
+
         // Register tick events for monster spawning, tower attacks, scoreboard, and stats
+        // MP1: jeder Bereich läuft über TickProfiler.run → /chaos perf zeigt ms pro Bereich
         ServerTickEvents.END_SERVER_TICK.register(tickServer -> {
-            autosaveTick(tickServer); // MB2: zentraler Autosave
-            spawnHandler.onServerTick(tickServer, chaosManager);
+            final int ticks = tickServer.getTicks();
+            TickProfiler.run("Autosave", () -> autosaveTick(tickServer)); // MB2: zentraler Autosave
+            TickProfiler.run("Wellen/Spawns", () -> spawnHandler.onServerTick(tickServer, chaosManager));
 
             // Process tower attacks and player door handling for all worlds
-            tickServer.getWorlds().forEach(world -> {
+            TickProfiler.run("Türme + Türen", () -> tickServer.getWorlds().forEach(world -> {
                 towerAttackLogic.tick(world);
                 PlayerDoorHandler.onServerTick(world); // Auto-open iron doors for players
-            });
+            }));
 
             // Economy-System Ticks
-            dayNightManager.tick(tickServer);           // Tag/Nacht-Wechsel
-            NightDirector.getInstance().tick(tickServer); // Nacht-Regie (MG1/2/3/6/7)
-            resourceManager.tick(tickServer);           // Produktions-Ketten
-            revivalManager.tick(tickServer);            // Revival-System
+            TickProfiler.run("Tag/Nacht", () -> dayNightManager.tick(tickServer));           // Tag/Nacht-Wechsel
+            TickProfiler.run("Nacht-Regie", () -> NightDirector.getInstance().tick(tickServer)); // MG1/2/3/6/7
+            TickProfiler.run("Economy", () -> resourceManager.tick(tickServer));           // Produktions-Ketten
+            TickProfiler.run("Revival", () -> revivalManager.tick(tickServer));            // Revival-System
 
             // Viewer-Event-System Tick (verzögerte Events)
-            SurpriseEventManager.getInstance().tick(tickServer);
-            TemporaryEntityManager.getInstance().tick(tickServer);
-            BoostManager.getInstance().tick(tickServer);
-            com.chaosstream.util.CameraMoment.tick(tickServer);
+            TickProfiler.run("Viewer-Events", () -> {
+                SurpriseEventManager.getInstance().tick(tickServer);
+                TemporaryEntityManager.getInstance().tick(tickServer);
+                BoostManager.getInstance().tick(tickServer);
+                com.chaosstream.util.CameraMoment.tick(tickServer);
+            });
 
             // Follower-System Ticks
             // HINWEIS: tickFollowerMovement entfernt - FollowPlayerGoal ist die einzige Steuerung
-            com.chaosstream.npc.FollowerManager followerManager = com.chaosstream.npc.FollowerManager.getInstance();
-            followerManager.tickResourceGeneration(tickServer);
+            TickProfiler.run("Follower", () -> {
+                com.chaosstream.npc.FollowerManager followerManager = com.chaosstream.npc.FollowerManager.getInstance();
+                followerManager.tickResourceGeneration(tickServer);
 
-            // BossBar-Update + Follower-HUD-Update jede Sekunde (Performance)
-            if (tickServer.getTicks() % 20 == 0) {
-                followerManager.updateBossBars(tickServer);
-                // HP-Daten für alle Spieler mit Followern aktualisieren
-                for (net.minecraft.server.network.ServerPlayerEntity p : tickServer.getPlayerManager().getPlayerList()) {
-                    NPCManager.getInstance().sendFollowerHUD(p);
+                // BossBar-Update + Follower-HUD-Update jede Sekunde (Performance)
+                if (ticks % 20 == 0) {
+                    followerManager.updateBossBars(tickServer);
+                    // HP-Daten für alle Spieler mit Followern aktualisieren
+                    for (net.minecraft.server.network.ServerPlayerEntity p : tickServer.getPlayerManager().getPlayerList()) {
+                        NPCManager.getInstance().sendFollowerHUD(p);
+                    }
                 }
-            }
+            });
 
             // Nametag DataTracker Sync (2x pro Sekunde für flüssige HP/Activity Updates)
-            if (tickServer.getTicks() % 10 == 0) {
-                com.chaosstream.npc.NPCManager.getInstance().tickSyncedData();
+            if (ticks % 10 == 0) {
+                TickProfiler.run("NPC-Sync", () -> com.chaosstream.npc.NPCManager.getInstance().tickSyncedData());
             }
 
             // Periodischer NPC-Save (alle 30s, nur wenn Änderungen vorliegen)
             // Ersetzt den Voll-Save bei jedem XP-Gewinn (Performance-Hotspot)
-            if (tickServer.getTicks() % 600 == 0) {
-                NPCManager.getInstance().saveIfDirty();
+            if (ticks % 600 == 0) {
+                TickProfiler.run("NPC-Save", () -> NPCManager.getInstance().saveIfDirty());
             }
 
             // Update scoreboard
-            scoreboardManager.tick(tickServer);
+            TickProfiler.run("Scoreboard", () -> scoreboardManager.tick(tickServer));
 
             // NPC Partikel-Effekte
-            com.chaosstream.util.ParticleEffectManager.getInstance().tick(tickServer);
+            TickProfiler.run("Partikel", () -> com.chaosstream.util.ParticleEffectManager.getInstance().tick(tickServer));
 
             // Player-Level-System Tick (REGEN + Cleanup)
-            PlayerStatsManager.getInstance().tick(tickServer);
+            TickProfiler.run("Spieler-Stats", () -> PlayerStatsManager.getInstance().tick(tickServer));
 
             // Base-Upgrade-System Tick (Mauer-Regen + Pending-Cleanup)
-            baseUpgradeManager.tick(tickServer);
+            TickProfiler.run("Base-Upgrades", () -> baseUpgradeManager.tick(tickServer));
 
             // Grabsteine nachholen, sobald ein Village-Core existiert (alle 10s)
-            if (tickServer.getTicks() % 200 == 0) {
-                gravestoneManager.flushPendingIfAny(tickServer);
+            if (ticks % 200 == 0) {
+                TickProfiler.run("Grabsteine", () -> gravestoneManager.flushPendingIfAny(tickServer));
             }
 
             // Expeditions-System: fällige Expeditionen auflösen (alle 1s, timestamp-basiert)
-            if (tickServer.getTicks() % 20 == 0) {
-                com.chaosstream.npc.expedition.ExpeditionManager.getInstance().tick(tickServer);
+            if (ticks % 20 == 0) {
+                TickProfiler.run("Expeditionen", () ->
+                    com.chaosstream.npc.expedition.ExpeditionManager.getInstance().tick(tickServer));
             }
 
             // Export viewer-npcs.json für !stats / !mynpc (alle 5s, nur bei Änderungen)
-            if (tickServer.getTicks() % 100 == 0) {
-                com.chaosstream.npc.ViewerNpcExporter.export(NPCManager.getInstance());
+            if (ticks % 100 == 0) {
+                TickProfiler.run("Export viewer-npcs", () ->
+                    com.chaosstream.npc.ViewerNpcExporter.export(NPCManager.getInstance()));
             }
 
             // Export stats for OBS
-            statsManager.exportStatsToJson(tickServer);
+            TickProfiler.run("Export Stats (OBS)", () -> statsManager.exportStatsToJson(tickServer));
+
+            // MO1: einheitlicher Overlay-Export (overlay-state.json, 1x/s) + MO2 Ticker-Actionbar
+            TickProfiler.run("Overlay", () -> {
+                if (ticks % 20 == 0) {
+                    com.chaosstream.overlay.OverlayStateExporter.export(tickServer);
+                }
+                com.chaosstream.overlay.EventTicker.tick(tickServer);
+            });
 
             // Speed-Modus-Update alle 200 Ticks (10s): Effekte erneuern + Level prüfen
-            if (tickServer.getTicks() % 200 == 0 && TickRateManager.getInstance().isEnabled()
+            if (ticks % 200 == 0 && TickRateManager.getInstance().isEnabled()
                     && !ChaosSettingsManager.getInstance().isPaused()) {
-                StreamStatsReader.StreamStats stats = StreamStatsReader.getInstance().readStats();
-                if (stats != null) {
-                    TickRateManager.getInstance().updateFromChatSpeed(stats.chatMessagesPerMinute, tickServer);
-                } else {
-                    TickRateManager.getInstance().applyEffects(tickServer);
-                }
+                TickProfiler.run("Speed-Modus", () -> {
+                    StreamStatsReader.StreamStats stats = StreamStatsReader.getInstance().readStats();
+                    // MS6: veraltete chaos-input.json nicht weiter anwenden (Watchdog setzt auf Normal)
+                    if (stats != null && !com.chaosstream.safety.VisualizerWatchdog.isOffline()) {
+                        TickRateManager.getInstance().updateFromChatSpeed(stats.chatMessagesPerMinute, tickServer);
+                    } else {
+                        TickRateManager.getInstance().applyEffects(tickServer);
+                    }
+                });
             }
         });
 
@@ -316,7 +354,7 @@ public class ChaosMod implements ModInitializer {
                         entity.getX(), entity.getY() + 1.0, entity.getZ(), 20, 0.5, 0.5, 0.5, 0.1);
                     serverWorld.playSound(null, entity.getBlockPos(),
                         net.minecraft.sound.SoundEvents.ENTITY_EVOKER_CAST_SPELL,
-                        net.minecraft.sound.SoundCategory.HOSTILE, 1.0f, 0.7f);
+                        net.minecraft.sound.SoundCategory.HOSTILE, com.chaosstream.util.SoundMix.v(1.0f), 0.7f);
                 }
             }
         });

@@ -41,6 +41,15 @@ public class CommandHandler {
                 .executes(CommandHandler::resetChaos))
             .then(CommandManager.literal("level")
                 .executes(CommandHandler::getChaosLevel))
+            // MP1: Tick-Profiler (ms pro Mod-Bereich, letzte 60 s)
+            .then(CommandManager.literal("perf")
+                .executes(com.chaosstream.util.TickProfiler::report)
+                .then(CommandManager.literal("reset")
+                    .executes(ctx -> {
+                        com.chaosstream.util.TickProfiler.reset();
+                        ctx.getSource().sendFeedback(() -> net.minecraft.text.Text.literal("§7Perf-Messwerte zurückgesetzt."), false);
+                        return 1;
+                    })))
             .then(CommandManager.literal("wave")
                 .executes(CommandHandler::forceWave))
             .then(CommandManager.literal("forceboss")
@@ -123,6 +132,20 @@ public class CommandHandler {
                     .executes(ctx -> setAutoDrop(ctx, true)))
                 .then(CommandManager.literal("off")
                     .executes(ctx -> setAutoDrop(ctx, false))))
+            // MO4/MO5/MO2: Show-Einstellungen (Lautstärke, Portal-Ambient, Partikel, Ticker-Actionbar)
+            .then(CommandManager.literal("sound")
+                .then(CommandManager.literal("portal")
+                    .then(CommandManager.literal("on").executes(ctx -> setPortalSound(ctx, true)))
+                    .then(CommandManager.literal("off").executes(ctx -> setPortalSound(ctx, false))))
+                .then(CommandManager.argument("percent", IntegerArgumentType.integer(0, 100))
+                    .executes(CommandHandler::setSoundVolume)))
+            .then(CommandManager.literal("particles")
+                .then(CommandManager.literal("low").executes(ctx -> setParticles(ctx, "low")))
+                .then(CommandManager.literal("medium").executes(ctx -> setParticles(ctx, "medium")))
+                .then(CommandManager.literal("high").executes(ctx -> setParticles(ctx, "high"))))
+            .then(CommandManager.literal("ticker")
+                .then(CommandManager.literal("on").executes(ctx -> setTickerActionbar(ctx, true)))
+                .then(CommandManager.literal("off").executes(ctx -> setTickerActionbar(ctx, false))))
             // MS8 Streamer-Konsole: Pause, Chaos senken, Test-Spawns
             .then(CommandManager.literal("pause")
                 .executes(ctx -> setPaused(ctx, true)))
@@ -1072,22 +1095,43 @@ public class CommandHandler {
         return 1;
     }
 
-    private static int setPaused(CommandContext<ServerCommandSource> context, boolean paused) {
-        ChaosSettingsManager settings = ChaosSettingsManager.getInstance();
-        settings.setPaused(paused);
-
-        MinecraftServer srv = context.getSource().getServer();
-        // Speed-Effekte bei Pause sofort entfernen; bei Resume übernimmt das nächste 10s-Update
-        if (paused && srv != null && TickRateManager.getInstance().isEnabled()) {
-            TickRateManager.getInstance().removeAllEffects(srv);
-        }
-
+    private static int setSoundVolume(CommandContext<ServerCommandSource> context) {
+        int percent = IntegerArgumentType.getInteger(context, "percent");
+        ChaosSettingsManager.getInstance().setSoundVolume(percent / 100f);
         context.getSource().sendFeedback(
-            () -> Text.literal(paused
-                ? "§e[Chaos] §6⏸ PAUSE §e- Wellen, Chaos-Check, Auto-Drop und Speed-Effekte eingefroren."
-                : "§e[Chaos] §a▶ WEITER §e- Pause aufgehoben."),
-            true
-        );
+            () -> Text.literal("§e[Chaos] Mod-Sound-Lautstärke: §f" + percent + "%"), true);
+        return 1;
+    }
+
+    private static int setPortalSound(CommandContext<ServerCommandSource> context, boolean enabled) {
+        ChaosSettingsManager.getInstance().setAmbientPortalSound(enabled);
+        context.getSource().sendFeedback(
+            () -> Text.literal("§e[Chaos] Portal-Ambient-Sound " + (enabled ? "§aAN" : "§cAUS")), true);
+        return 1;
+    }
+
+    private static int setParticles(CommandContext<ServerCommandSource> context, String quality) {
+        ChaosSettingsManager.getInstance().setParticleQuality(quality);
+        String label = switch (quality) {
+            case "low" -> "§cniedrig (25 %, keine Dauer-Partikel)";
+            case "medium" -> "§6mittel (50 %)";
+            default -> "§ahoch (alles)";
+        };
+        context.getSource().sendFeedback(() -> Text.literal("§e[Chaos] Partikel-Qualität: " + label), true);
+        return 1;
+    }
+
+    private static int setTickerActionbar(CommandContext<ServerCommandSource> context, boolean enabled) {
+        ChaosSettingsManager.getInstance().setEventTickerActionbar(enabled);
+        context.getSource().sendFeedback(
+            () -> Text.literal("§e[Chaos] Event-Ticker in der Actionbar " + (enabled ? "§aAN" : "§cAUS")), true);
+        return 1;
+    }
+
+    private static int setPaused(CommandContext<ServerCommandSource> context, boolean paused) {
+        // MS1: Pause-Logik (Puffer, Bossbar, Speed-Effekte) liegt in safety/PauseController
+        com.chaosstream.safety.PauseController.setPaused(context.getSource().getServer(), paused);
+        context.getSource().sendFeedback(() -> com.chaosstream.safety.StreamSafety.pauseFeedback(paused), true);
         return 1;
     }
 

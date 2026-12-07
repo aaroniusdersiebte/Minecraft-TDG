@@ -243,6 +243,12 @@ public class FileWatcher {
             String command = json.get("command").getAsString();
             ChaosMod.LOGGER.debug("Processing command: {} from file: {}", command, file.getName());
 
+            // MS1/MS2/MS3: Klemmwerte, Pause-Puffer, Schutzschild, Cooldown
+            if (com.chaosstream.safety.StreamSafety.intercept(command, json)) {
+                file.delete();
+                return;
+            }
+
             // Process the command
             NightLogSummary.countCommand();
             try {
@@ -298,11 +304,41 @@ public class FileWatcher {
         }
     }
 
+    /** Erster nicht-leerer String aus den Feldern (für den Event-Ticker), "unknown" zählt nicht. */
+    private static String tickerName(JsonObject data, String... keys) {
+        for (String key : keys) {
+            if (data.has(key) && data.get(key).isJsonPrimitive()) {
+                String value = data.get(key).getAsString();
+                if (!value.isBlank() && !value.equalsIgnoreCase("unknown")) return value;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * MS1: Führt einen nach der Pause nachgespielten Command aus (Server-Thread, ohne erneute Prüfung).
+     *
+     * @param command Command-Name
+     * @param data    Command-JSON
+     */
+    public void replayCommand(String command, JsonObject data) {
+        NightLogSummary.countCommand();
+        handleCommand(command, data);
+    }
+
     private void handleCommand(String command, JsonObject data) {
         // MZ1: Visualizer setzt command_id → Ergebnis landet in command-results.json
         final String commandId = data.has("command_id") && !data.get("command_id").isJsonNull()
                 ? data.get("command_id").getAsString() : null;
         final CommandResultManager results = CommandResultManager.getInstance();
+        // MO2 Event-Ticker: Zuschauer-Aktionen fürs Overlay
+        try {
+            String who = tickerName(data, "viewer_name", "user", "username", "triggered_by", "source");
+            int tickerAmount = data.has("amount") && data.get("amount").isJsonPrimitive() ? data.get("amount").getAsInt() : 0;
+            com.chaosstream.overlay.EventTicker.onCommand(command.toLowerCase(), who, tickerAmount);
+        } catch (Exception e) {
+            ChaosMod.LOGGER.debug("Event-Ticker: Command {} nicht abbildbar", command, e);
+        }
         switch (command.toLowerCase()) {
             case "add_chaos":
                 int amount = data.has("amount") ? data.get("amount").getAsInt() : 10;

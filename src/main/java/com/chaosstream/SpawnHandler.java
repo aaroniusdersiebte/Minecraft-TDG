@@ -28,6 +28,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 public class SpawnHandler {
     private static final int SPAWN_RADIUS = 20;
     private static final int SPAWN_CHECK_INTERVAL = 200; // Every 10 seconds (200 ticks)
+    private static final int MAX_COMMANDS_PER_TICK = 5; // Max. Spawn-Commands pro Server-Tick
     private static final Random RANDOM = new Random();
 
     private int tickCounter = 0;
@@ -68,8 +69,11 @@ public class SpawnHandler {
      * Process queued spawn commands
      */
     private void processSpawnQueue(MinecraftServer server) {
+        // Max. MAX_COMMANDS_PER_TICK pro Tick, Rest folgt in den nächsten Ticks (verhindert Lag-Spikes)
         SpawnCommand command;
-        while ((command = spawnQueue.poll()) != null) {
+        int processed = 0;
+        while (processed < MAX_COMMANDS_PER_TICK && (command = spawnQueue.poll()) != null) {
+            processed++;
             try {
                 command.execute(server);
             } catch (Exception e) {
@@ -122,9 +126,10 @@ public class SpawnHandler {
                     creeper.refreshPositionAndAngles(pos, 0, 0);
                     creeper.initialize(world, world.getLocalDifficulty(pos), SpawnReason.COMMAND, null, null);
                     world.spawnEntity(creeper);
+                    NightLogSummary.countSpawn();
 
                     player.sendMessage(Text.literal("§c§lA Creeper has been spawned by the chaos!"), false);
-                    ChaosMod.LOGGER.info("Spawned creeper near player {}", player.getName().getString());
+                    ChaosMod.LOGGER.debug("Spawned creeper near player {}", player.getName().getString());
                 }
             }
         });
@@ -142,6 +147,9 @@ public class SpawnHandler {
 
                 ServerWorld world = player.getServerWorld();
                 BlockPos pos = findSafeSpawnPosition(world, player.getBlockPos(), 3);
+
+                // Zeitlupe für alle Spieler beim Chaos-Drop
+                com.chaosstream.util.SlowMotionEffect.trigger(server);
 
                 // Play lootbox spawn sound
                 SoundEffects.playLootboxSpawnSound(world, pos);
@@ -174,7 +182,7 @@ public class SpawnHandler {
                 }
 
                 player.sendMessage(Text.literal("§e§lA Lootbox has appeared!"), false);
-                ChaosMod.LOGGER.info("Spawned lootbox for player {}", player.getName().getString());
+                ChaosMod.LOGGER.debug("Spawned lootbox for player {}", player.getName().getString());
             }
         });
     }
@@ -216,9 +224,10 @@ public class SpawnHandler {
                     villager.setCustomName(Text.literal("§b" + villagerName));
                     villager.setCustomNameVisible(true);
                     world.spawnEntity(villager);
+                    NightLogSummary.countSpawn();
 
                     player.sendMessage(Text.literal("§b§l" + villagerName + " has joined as a villager!"), false);
-                    ChaosMod.LOGGER.info("Spawned villager '{}' for player {}", villagerName, player.getName().getString());
+                    ChaosMod.LOGGER.debug("Spawned villager '{}' for player {}", villagerName, player.getName().getString());
                 }
             }
         });
@@ -228,12 +237,55 @@ public class SpawnHandler {
      * Queue a worker NPC spawn (new economy system)
      */
     public void queueWorkerSpawn(String viewerName, String className, String playerName) {
-        spawnQueue.add(new SpawnCommand() {
+        queueWorkerSpawn(viewerName, className, playerName, null);
+    }
+
+    /**
+     * Worker-Spawn mit Command-ID für Chat-Rückmeldung (MZ1, CommandResultManager).
+     * @param commandId ID aus der Command-Datei (null = keine Rückmeldung)
+     */
+    public void queueWorkerSpawn(String viewerName, String className, String playerName, String commandId) {
+        spawnQueue.add(workerSpawnCommand(viewerName, className, playerName, commandId, false));
+    }
+
+    /**
+     * Lässt bei Tagesanbruch wartende Viewer nachrücken, solange Slots frei sind (MZ6).
+     * Muss auf dem Server-Thread laufen.
+     */
+    public void spawnWaitingWorkers(MinecraftServer server) {
+        com.chaosstream.npc.WorkerSpawnQueue waiting = com.chaosstream.npc.WorkerSpawnQueue.getInstance();
+        int cap = ChaosSettingsManager.getInstance().getMaxActiveNpcs();
+        while (!waiting.isEmpty() && com.chaosstream.npc.WorkerSpawnQueue.countOccupiedSlots(
+                com.chaosstream.npc.NPCManager.getInstance().getAllWorkers()) < cap) {
+            // Ohne Spieler kann nicht gespawnt werden → Schlange behalten
+            if (server.getPlayerManager().getPlayerList().isEmpty()) return;
+            com.chaosstream.npc.WorkerSpawnQueue.Entry entry = waiting.poll();
+            workerSpawnCommand(entry.viewerName(), entry.className(), entry.playerName(), entry.commandId(), true).execute(server);
+        }
+    }
+
+    private void announceQueuePosition(ServerPlayerEntity player, String viewerName, int position, String commandId) {
+        String message = "Platz " + position + " – dein NPC kommt bei Tagesanbruch, sobald ein Slot frei ist.";
+        com.chaosstream.viewer.CommandResultManager.getInstance()
+            .queued(commandId, "spawn_worker", viewerName, message);
+        player.sendMessage(Text.literal("§e⏳ " + viewerName + ": " + message), false);
+        ChaosMod.LOGGER.debug("Viewer {} wartet auf Platz {}", viewerName, position);
+    }
+
+    private void reportSpawnFailure(String commandId, String viewerName, String reason, String message) {
+        com.chaosstream.viewer.CommandResultManager.getInstance()
+            .fail(commandId, "spawn_worker", viewerName, reason, message);
+    }
+
+    private SpawnCommand workerSpawnCommand(String viewerName, String className, String playerName,
+                                            String commandId, boolean fromWaitingQueue) {
+        return new SpawnCommand() {
             @Override
             public void execute(MinecraftServer server) {
                 ServerPlayerEntity player = getPlayer(server, playerName);
                 if (player == null) {
                     ChaosMod.LOGGER.error("Worker spawn FAILED: No player found (playerName: '{}', viewerName: '{}')", playerName, viewerName);
+                    reportSpawnFailure(commandId, viewerName, "no_player", "Gerade kein Spieler online - versuch es später.");
                     return;
                 }
 
@@ -245,6 +297,7 @@ public class SpawnHandler {
                 if (npcClass == null) {
                     ChaosMod.LOGGER.warn("Ungültige NPC-Klasse: {}", className);
                     player.sendMessage(Text.literal("§c✗ Ungültige NPC-Klasse: " + className), false);
+                    reportSpawnFailure(commandId, viewerName, "invalid_class", "Ungültige NPC-Klasse: " + className);
                     return;
                 }
 
@@ -254,7 +307,8 @@ public class SpawnHandler {
                 // Check 1: Hat Viewer schon gejoint diesen Stream? (Permadeath)
                 if (npcManager.hasJoinedThisStream(viewerName)) {
                     player.sendMessage(Text.literal("§c✗ " + viewerName + " hat bereits gejoint diesen Stream!"), false);
-                    ChaosMod.LOGGER.info("Viewer {} hat bereits gejoint diesen Stream (Permadeath), spawn rejected", viewerName);
+                    ChaosMod.LOGGER.debug("Viewer {} hat bereits gejoint diesen Stream (Permadeath), spawn rejected", viewerName);
+                    reportSpawnFailure(commandId, viewerName, "already_joined", "Du bist diesen Stream schon beigetreten.");
                     return;
                 }
 
@@ -262,7 +316,25 @@ public class SpawnHandler {
                 com.chaosstream.npc.WorkerNPC existingWorker = npcManager.getWorkerByViewerName(viewerName);
                 if (existingWorker != null && existingWorker.getState() == com.chaosstream.npc.WorkerNPC.WorkerState.DEAD) {
                     player.sendMessage(Text.literal("§c💀 " + viewerName + " ist gestorben! Muss warten bis nächster Stream."), false);
-                    ChaosMod.LOGGER.info("Viewer {} ist tot (DEAD), spawn rejected", viewerName);
+                    ChaosMod.LOGGER.debug("Viewer {} ist tot (DEAD), spawn rejected", viewerName);
+                    reportSpawnFailure(commandId, viewerName, "npc_dead", "Dein NPC ist gestorben - nächster Stream!");
+                    return;
+                }
+
+                // Check 3: Max. 1 aktiver NPC pro Viewer (auch wenn er auf Wiederbelebung wartet)
+                if (existingWorker != null && existingWorker.getState() != com.chaosstream.npc.WorkerNPC.WorkerState.INACTIVE) {
+                    player.sendMessage(Text.literal("§c✗ " + viewerName + " hat bereits einen NPC!"), false);
+                    reportSpawnFailure(commandId, viewerName, "has_npc", "Du hast bereits einen NPC.");
+                    return;
+                }
+
+                // Check 4: Gesamt-Cap erreicht (oder andere warten schon) → Warteschlange
+                com.chaosstream.npc.WorkerSpawnQueue waiting = com.chaosstream.npc.WorkerSpawnQueue.getInstance();
+                int cap = ChaosSettingsManager.getInstance().getMaxActiveNpcs();
+                if (!fromWaitingQueue && (!waiting.isEmpty()
+                        || com.chaosstream.npc.WorkerSpawnQueue.countOccupiedSlots(npcManager.getAllWorkers()) >= cap)) {
+                    int position = waiting.enqueue(viewerName, className, playerName, commandId);
+                    announceQueuePosition(player, viewerName, position, commandId);
                     return;
                 }
 
@@ -278,7 +350,7 @@ public class SpawnHandler {
                     int offsetX = RANDOM.nextInt(10) - 5;
                     int offsetZ = RANDOM.nextInt(10) - 5;
                     spawnPos = findSafeSpawnPosition(world, corePos.add(offsetX, 0, offsetZ), 3);
-                    ChaosMod.LOGGER.info("Worker spawn: Using Village Core position (Core: {}, Spawn: {})", corePos, spawnPos);
+                    ChaosMod.LOGGER.debug("Worker spawn: Using Village Core position (Core: {}, Spawn: {})", corePos, spawnPos);
                 } else {
                     // Kein Core - spawne beim Spieler
                     spawnPos = findSafeSpawnPosition(world, player.getBlockPos(), 3);
@@ -289,21 +361,27 @@ public class SpawnHandler {
                 com.chaosstream.npc.WorkerNPC worker = npcManager.spawnWorker(world, spawnPos, viewerName, npcClass);
 
                 if (worker != null) {
+                    NightLogSummary.countSpawn();
                     // Nachricht an Spieler
                     String message = String.format("§b✦ %s ist als %s%s §bangekommen! ✦",
                         viewerName,
                         npcClass.getColorCode(),
                         npcClass.getDisplayName());
                     player.sendMessage(Text.literal(message), false);
+                    com.chaosstream.overlay.EventTicker.add("viewer", "👋",
+                        viewerName + " ist als " + npcClass.getDisplayName() + " beigetreten");
+                    com.chaosstream.viewer.CommandResultManager.getInstance().success(commandId, "spawn_worker",
+                        viewerName, "Dein NPC ist als " + npcClass.getDisplayName() + " angekommen!");
 
-                    ChaosMod.LOGGER.info("Spawned worker '{}' (Class: {}) for viewer {} at {}",
+                    ChaosMod.LOGGER.debug("Spawned worker '{}' (Class: {}) for viewer {} at {}",
                         viewerName, npcClass.getDisplayName(), viewerName, spawnPos);
                 } else {
                     player.sendMessage(Text.literal("§c✗ Fehler beim Spawnen von " + viewerName + "!"), false);
                     ChaosMod.LOGGER.error("Failed to spawn worker for viewer {}", viewerName);
+                    reportSpawnFailure(commandId, viewerName, "spawn_failed", "Dein NPC konnte nicht gespawnt werden.");
                 }
             }
-        });
+        };
     }
 
     /**
@@ -316,6 +394,13 @@ public class SpawnHandler {
                 ServerPlayerEntity player = getPlayer(server, playerName);
                 if (player == null) return;
 
+                // MS3: Schutzschild – Bosskampf / niedrige HP zum Ausführungszeitpunkt
+                String blocked = com.chaosstream.safety.StreamerShield.tntBlockReason(player);
+                if (blocked != null) {
+                    player.sendMessage(Text.literal("§7[Schutz] TNT abgefangen: " + blocked), true);
+                    return;
+                }
+
                 ServerWorld world = player.getServerWorld();
                 BlockPos playerPos = player.getBlockPos();
 
@@ -323,14 +408,17 @@ public class SpawnHandler {
                 SoundEffects.playTNTSound(world, playerPos);
 
                 // Spawn TNT entities
-                int actualCount = Math.min(count, 5); // Max 5 TNT
+                // MS2: Obergrenze aus chaos-safety.json (FileWatcher klemmt bereits, hier zur Sicherheit)
+                int actualCount = Math.max(1, Math.min(count, com.chaosstream.safety.StreamSafetyConfig.get().maxTntCount));
                 for (int i = 0; i < actualCount; i++) {
                     BlockPos pos = findSafeSpawnPosition(world, playerPos.up(5), 2);
 
                     net.minecraft.entity.TntEntity tnt = new net.minecraft.entity.TntEntity(world,
                         pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, player);
                     tnt.setFuse(fuseTicks);
+                    tnt.addCommandTag(com.chaosstream.safety.StreamerShield.VIEWER_TNT_TAG); // MS3
                     world.spawnEntity(tnt);
+                    NightLogSummary.countSpawn();
 
                     // Smoke particles
                     world.spawnParticles(ParticleTypes.SMOKE,
@@ -339,7 +427,7 @@ public class SpawnHandler {
                 }
 
                 player.sendMessage(Text.literal("§c§lTNT incoming from the chaos!"), false);
-                ChaosMod.LOGGER.info("Spawned {} TNT near player {}", actualCount, player.getName().getString());
+                ChaosMod.LOGGER.debug("Spawned {} TNT near player {}", actualCount, player.getName().getString());
             }
         });
     }
@@ -357,15 +445,14 @@ public class SpawnHandler {
                 ServerWorld world = player.getServerWorld();
                 BlockPos currentPos = player.getBlockPos();
 
-                // Find random safe location
-                double angle = RANDOM.nextDouble() * Math.PI * 2;
-                int distance = 50 + RANDOM.nextInt(radius - 50);
-
-                int x = currentPos.getX() + (int)(Math.cos(angle) * distance);
-                int z = currentPos.getZ() + (int)(Math.sin(angle) * distance);
-                int y = world.getTopY(net.minecraft.world.Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, z);
-
-                BlockPos newPos = new BlockPos(x, y, z);
+                // MS3: sichere Zielsuche (kein Lava/Wasser/Ozean/Luft, Weltgrenze, kein Netherdach)
+                int safeRadius = Math.max(com.chaosstream.safety.StreamSafetyConfig.get().minTeleportRadius,
+                    Math.min(radius, com.chaosstream.safety.StreamSafetyConfig.get().maxTeleportRadius));
+                BlockPos newPos = com.chaosstream.safety.StreamerShield.findSafeTeleportTarget(world, currentPos, safeRadius);
+                if (newPos == null) {
+                    player.sendMessage(Text.literal("§7[Schutz] Teleport abgebrochen - kein sicherer Zielort gefunden."), true);
+                    return;
+                }
 
                 // Play teleport sound at old position
                 SoundEffects.playTeleportSound(world, currentPos);
@@ -373,6 +460,8 @@ public class SpawnHandler {
                 // Teleport player
                 player.teleport(world, newPos.getX() + 0.5, newPos.getY(), newPos.getZ() + 0.5,
                     player.getYaw(), player.getPitch());
+                player.fallDistance = 0;
+                com.chaosstream.safety.StreamerShield.activate(player); // MS3: 3 s Schutz am Ziel
 
                 // Play teleport sound at new position
                 SoundEffects.playTeleportSound(world, newPos);
@@ -386,7 +475,7 @@ public class SpawnHandler {
                     50, 0.5, 1, 0.5, 0.5);
 
                 player.sendMessage(Text.literal("§5§lYou've been teleported by the chaos!"), false);
-                ChaosMod.LOGGER.info("Teleported player {} to {}", player.getName().getString(), newPos);
+                ChaosMod.LOGGER.debug("Teleported player {} to {}", player.getName().getString(), newPos);
             }
         });
     }
@@ -428,7 +517,7 @@ public class SpawnHandler {
                             break;
                     }
 
-                    ChaosMod.LOGGER.info("Weather changed to: {}", weatherType);
+                    ChaosMod.LOGGER.debug("Weather changed to: {}", weatherType);
                 }
             }
         });
@@ -464,7 +553,7 @@ public class SpawnHandler {
                     1, 0, 0, 0, 0);
 
                 player.sendMessage(Text.literal("§e§lThe chaos strikes with lightning!"), false);
-                ChaosMod.LOGGER.info("Lightning struck at player {}", player.getName().getString());
+                ChaosMod.LOGGER.debug("Lightning struck at player {}", player.getName().getString());
             }
         });
     }
@@ -500,6 +589,7 @@ public class SpawnHandler {
                     }
 
                     world.spawnEntity(helper);
+                    NightLogSummary.countSpawn();
 
                     // Friendly particles
                     world.spawnParticles(ParticleTypes.HEART,
@@ -510,7 +600,7 @@ public class SpawnHandler {
                         20, 0.5, 0.5, 0.5, 0.05);
 
                     player.sendMessage(Text.literal("§a§lA " + helperType + " has come to help!"), false);
-                    ChaosMod.LOGGER.info("Spawned {} helper for player {}", helperType, player.getName().getString());
+                    ChaosMod.LOGGER.debug("Spawned {} helper for player {}", helperType, player.getName().getString());
                 }
             }
         });
@@ -572,7 +662,7 @@ public class SpawnHandler {
                         15, 0.5, 1, 0.5, 0.1);
 
                     player.sendMessage(Text.literal("§a§l" + effectName + " granted by the chaos!"), false);
-                    ChaosMod.LOGGER.info("Applied {} buff to player {}", effectName, player.getName().getString());
+                    ChaosMod.LOGGER.debug("Applied {} buff to player {}", effectName, player.getName().getString());
                 }
             }
         });
@@ -608,7 +698,7 @@ public class SpawnHandler {
                     20, 0.5, 0.5, 0.5, 0.1);
 
                 player.sendMessage(Text.literal("§a§lFood has appeared in your inventory!"), false);
-                ChaosMod.LOGGER.info("Gave food to player {}", player.getName().getString());
+                ChaosMod.LOGGER.debug("Gave food to player {}", player.getName().getString());
             }
         });
     }
@@ -642,7 +732,7 @@ public class SpawnHandler {
                     20, 0.5, 1, 0.5, 0.2);
 
                 player.sendMessage(Text.literal("§a§lYou've been healed by the chaos!"), false);
-                ChaosMod.LOGGER.info("Healed player {}", player.getName().getString());
+                ChaosMod.LOGGER.debug("Healed player {}", player.getName().getString());
             }
         });
     }
@@ -706,10 +796,16 @@ public class SpawnHandler {
      * @param viewerName Name des Viewers der das Event ausgelöst hat
      */
     public void queueSurpriseEvent(String viewerName) {
+        queueSurpriseEvent(viewerName, null);
+    }
+
+    /** Glücksrad mit Rückmeldung (MZ1) */
+    public void queueSurpriseEvent(String viewerName, String commandId) {
         spawnQueue.add(new SpawnCommand() {
             @Override
             public void execute(MinecraftServer server) {
                 com.chaosstream.viewer.SurpriseEventManager.getInstance().triggerSurprise(viewerName, server);
+                com.chaosstream.viewer.CommandResultManager.getInstance().success(commandId, "viewer_surprise", viewerName, "Das Gluecksrad dreht sich!");
             }
         });
     }
@@ -719,10 +815,20 @@ public class SpawnHandler {
      * @param viewerName Name des Viewers der das Event ausgelöst hat
      */
     public void queueSupportGolem(String viewerName) {
+        queueSupportGolem(viewerName, null);
+    }
+
+    /** Support-Golem mit Rückmeldung (MZ1) */
+    public void queueSupportGolem(String viewerName, String commandId) {
         spawnQueue.add(new SpawnCommand() {
             @Override
             public void execute(MinecraftServer server) {
+                if (server.getPlayerManager().getPlayerList().isEmpty()) {
+                    com.chaosstream.viewer.CommandResultManager.getInstance().fail(commandId, "viewer_support", viewerName, "no_player", "Kein Spieler online - Golem nicht gespawnt.");
+                    return;
+                }
                 com.chaosstream.viewer.TemporaryEntityManager.getInstance().spawnTemporaryGolem(viewerName, server);
+                com.chaosstream.viewer.CommandResultManager.getInstance().success(commandId, "viewer_support", viewerName, "Dein Eisengolem ist unterwegs!");
             }
         });
     }
@@ -733,15 +839,63 @@ public class SpawnHandler {
      * @param npcName Name des NPCs der geboostet werden soll
      */
     public void queuePushBoost(String viewerName, String npcName) {
+        queuePushBoost(viewerName, npcName, null);
+    }
+
+    /** Push-Boost mit Rückmeldung (MZ1) */
+    public void queuePushBoost(String viewerName, String npcName, String commandId) {
         spawnQueue.add(new SpawnCommand() {
             @Override
             public void execute(MinecraftServer server) {
                 boolean success = com.chaosstream.viewer.BoostManager.getInstance().applyBoost(npcName, viewerName, server);
-                if (!success) {
+                if (success) {
+                    com.chaosstream.viewer.CommandResultManager.getInstance().success(commandId, "viewer_push", viewerName, npcName + " wurde geboostet!");
+                } else {
+                    com.chaosstream.viewer.CommandResultManager.getInstance().fail(commandId, "viewer_push", viewerName, "push_failed",
+                        "NPC " + npcName + " nicht gefunden oder bereits geboostet.");
                     // Broadcast Error
                     for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
                         player.sendMessage(Text.literal("§c[Push] NPC " + npcName + " nicht gefunden oder bereits geboostet!"), false);
                     }
+                }
+            }
+        });
+    }
+
+    /**
+     * Queue Expedition-Volunteer: Trägt den Viewer für die heutige Expedition in den Freiwilligen-Pool ein
+     * @param viewerName Name des Viewers der sich per !expedition gemeldet hat
+     */
+    public void queueExpeditionVolunteer(String viewerName) {
+        queueExpeditionVolunteer(viewerName, null);
+    }
+
+    /** Expedition-Volunteer mit Rückmeldung (MZ1) */
+    public void queueExpeditionVolunteer(String viewerName, String commandId) {
+        final com.chaosstream.viewer.CommandResultManager results = com.chaosstream.viewer.CommandResultManager.getInstance();
+        spawnQueue.add(new SpawnCommand() {
+            @Override
+            public void execute(MinecraftServer server) {
+                com.chaosstream.npc.WorkerNPC worker =
+                    com.chaosstream.npc.NPCManager.getInstance().getWorkerByViewerName(viewerName);
+
+                if (worker == null) {
+                    ChaosMod.LOGGER.warn("Expedition-Volunteer: kein aktiver NPC für Viewer {}", viewerName);
+                    results.fail(commandId, "expedition_volunteer", viewerName, "no_npc", "Du hast keinen NPC - erst !spawn.");
+                    return;
+                }
+
+                boolean added = com.chaosstream.npc.expedition.ExpeditionManager.getInstance()
+                    .addVolunteer(worker.getViewerName(), worker.getUuid(),
+                        worker.getState() == com.chaosstream.npc.WorkerNPC.WorkerState.ACTIVE);
+
+                if (added) {
+                    ChaosMod.LOGGER.debug("{} ist jetzt Expeditions-Freiwilliger", viewerName);
+                    results.success(commandId, "expedition_volunteer", viewerName,
+                        "Du bist als Freiwilliger fuer die heutige Expedition eingetragen!");
+                } else {
+                    results.fail(commandId, "expedition_volunteer", viewerName, "not_added",
+                        "Anmeldung nicht moeglich (schon eingetragen oder Expedition laeuft).");
                 }
             }
         });
@@ -753,6 +907,12 @@ public class SpawnHandler {
      * @param npcName Name des NPCs der wiederbelebt werden soll
      */
     public void queueViewerRevive(String viewerName, String npcName) {
+        queueViewerRevive(viewerName, npcName, null);
+    }
+
+    /** Viewer-Revive mit Rückmeldung (MZ1) */
+    public void queueViewerRevive(String viewerName, String npcName, String commandId) {
+        final com.chaosstream.viewer.CommandResultManager results = com.chaosstream.viewer.CommandResultManager.getInstance();
         spawnQueue.add(new SpawnCommand() {
             @Override
             public void execute(MinecraftServer server) {
@@ -765,6 +925,8 @@ public class SpawnHandler {
                     for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
                         player.sendMessage(Text.literal("§c[Revive] NPC " + npcName + " nicht gefunden!"), false);
                     }
+                    results.fail(commandId, "viewer_revive", viewerName, "not_in_queue",
+                        "NPC " + npcName + " wartet nicht auf Wiederbelebung.");
                     return;
                 }
 
@@ -774,6 +936,7 @@ public class SpawnHandler {
                 if (success) {
                     // Log Event für UI
                     com.chaosstream.viewer.ViewerEventManager.getInstance().logRevive(viewerName, npcName);
+                    results.success(commandId, "viewer_revive", viewerName, npcName + " wurde wiederbelebt!");
 
                     // Broadcast Erfolg
                     for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
@@ -781,6 +944,7 @@ public class SpawnHandler {
                     }
                 } else {
                     ChaosMod.LOGGER.error("Viewer Revive: Instant-Revive fehlgeschlagen für {}", npcName);
+                    results.fail(commandId, "viewer_revive", viewerName, "revive_failed", "Wiederbelebung fehlgeschlagen.");
                 }
             }
         });

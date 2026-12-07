@@ -17,6 +17,9 @@
     ],
     "client": [
       "com.chaosstream.client.ChaosClient"
+    ],
+    "preLaunch": [
+      "com.chaosstream.safety.BackupRestorePreLaunch"
     ]
   },
   "mixins": [
