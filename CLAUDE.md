@@ -101,7 +101,7 @@ This is **Chaos Stream Mod**, a Minecraft Fabric server mod for Minecraft 1.20.1
   in `ChaosMod` mit `TickProfiler.run("Name", () -> ...)` umschließen; NPC-KI wird in `CustomWorkerEntity.tickMovement` gemessen.
 - **Balancing-Simulator (MP10)**: `./gradlew balancingSim -PsimArgs="--dir <Server-Ordner>"` (Paket `sim/`, Optionen in
   `BalancingSimulator.USAGE`) wertet `balancing-log.jsonl` aus und simuliert Wellen + Wirtschaft ohne Spiel. Zahlen aus
-  `chaos-balance.json`; der **Ablauf** ist nachgebaut → bei Änderungen an WaveManager, `SpawnUtils.applyTier*`,
+  `chaos-balance.json`; `--difficulty <Stufe>`/`--finale true` rechnen Saison-Stufe und Finale; der **Ablauf** ist nachgebaut → bei Änderungen an WaveManager, `SpawnUtils.applyTier*`,
   `ResourceManager`/`ProductionChain` in `sim/` nachziehen.
 - **NPC-Persistenz (MP3)**: `npcs.json`-Format in `npc/NPCPersistence` (toJson/fromJson), nicht mehr in `NPCManager`.
 - **Command Queue**: All viewer commands are queued and executed safely on server thread
@@ -401,7 +401,7 @@ chaos_start/end/delta,core_*,created_at,shown_until}|null`. `stream-overlay.html
   Knöpfe in der SHOW-Zeile des KONSOLE-Tabs.
 
 ### Stream-Sicherheit (MS1–MS7, Paket `safety/`)
-- **Hook:** `FileWatcher.processCommandFile` ruft `StreamSafety.intercept(command, json)` vor `handleCommand`:
+- **Hook:** `FileWatcher.runCommand` (Server-Thread, MB13) ruft `StreamSafety.intercept(command, json)` vor `handleCommand`:
   Klemmwerte (`CommandGuard.clamp`), Pause-Puffer, Schutzregeln, globaler Cooldown. Abgefangen → `fail`
   (`cooldown`, `streamer_protected`, `paused_buffer_full`) bzw. `queued` im Pause-Puffer.
   **Neue Zuschauer-Commands mit Zahlenfeldern → Klemmung in `CommandGuard.clamp` ergänzen.**

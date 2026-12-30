@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** MP10: Simulator rechnet wie das Spiel. Standardwerte aus chaos-balance.default.json. */
@@ -67,6 +68,31 @@ class SimulatorTest {
         assertTrue(hard.mobs() > calm.mobs());
         assertEquals(List.of(3, 3, 3, 3),
                 WaveSimulator.simulate(CONFIG, 900, WaveSimulator.Night.WARMUP).waveTiers());
+    }
+
+    @Test
+    void seasonRaisesChaosAndFinaleForcesBoss() {
+        int perStep = CONFIG.getInt("season.chaos_per_difficulty");
+        WaveSimulator.NightPlan stepped = WaveSimulator.simulate(CONFIG, 100, WaveSimulator.Night.NORMAL,
+                new WaveSimulator.Season(3, false));
+        assertEquals(WaveSimulator.simulate(CONFIG, 100 + 3 * perStep, WaveSimulator.Night.NORMAL), stepped);
+
+        WaveSimulator.Season finale = new WaveSimulator.Season(0, true);
+        WaveSimulator.NightPlan last = WaveSimulator.simulate(CONFIG, 0, WaveSimulator.Night.WARMUP, finale);
+        assertEquals(4, last.waveMobs().size());
+        assertTrue(last.boss());
+        assertEquals(WaveSimulator.simulate(CONFIG, 0, WaveSimulator.Night.NORMAL, finale), last);
+    }
+
+    @Test
+    void seasonOptionsReachReport(@TempDir Path dir) throws IOException {
+        String report = BalancingSimulator.run(Map.of("dir", dir.toString(), "chaos", "0",
+                "difficulty", "2", "finale", "true"));
+        assertTrue(report.contains("Saison-Stufe 2"));
+        assertTrue(report.contains("Saison-Finale"));
+        assertTrue(!report.contains("### Aufwärmnacht"));
+        assertThrows(IllegalArgumentException.class,
+                () -> BalancingSimulator.run(Map.of("dir", dir.toString(), "difficulty", "99")));
     }
 
     @Test

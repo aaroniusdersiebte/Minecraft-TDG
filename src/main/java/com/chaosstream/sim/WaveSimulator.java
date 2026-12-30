@@ -13,6 +13,7 @@ import java.util.Map;
  * MP10: Testlauf der Wellen ohne Spiel. Mengen und Schwellen kommen aus {@link BalanceConfig},
  * der Ablauf bildet WaveManager nach (Erwartungswerte statt Würfeln; schlimmster Fall: kein Mob stirbt).
  * Ändert sich der Ablauf in WaveManager/SpawnUtils, hier nachziehen.
+ * MG8: Saison-Stufe (Chaos-Aufschlag) und Finale (Elite- und Boss-Welle erzwungen) über {@link Season}.
  */
 public final class WaveSimulator {
     /** WaveManager: Dauer einer Wellen-Phase (WAVE_n). */
@@ -23,6 +24,20 @@ public final class WaveSimulator {
     public enum Night { NORMAL, WARMUP, COMEBACK }
 
     /**
+     * @param difficulty Schwierigkeitsstufe der Saison (0 = erste Saison bzw. Saisonmodus aus)
+     * @param finale     letzte Nacht: Elite- und Boss-Welle unabhängig vom Chaos, keine Aufwärmnacht
+     */
+    public record Season(int difficulty, boolean finale) {
+        public static final Season NONE = new Season(0, false);
+
+        /** Wie SeasonManager.chaosBonus. */
+        int chaosBonus(BalanceConfig config) {
+            return difficulty * config.getInt("season.chaos_per_difficulty");
+        }
+    }
+
+    /**
+     * @param chaos     wirksames Chaos inklusive Saison-Aufschlag
      * @param mobs      Mobs über die ganze Nacht (Wellen + Verstärkung, ohne Boss und Sonderrollen)
      * @param planned   wie "mobs", aber ohne Cap (im Spiel schaffen Kills wieder Platz): Basis der Prognose
      * @param specials  erwartete Sonder-Mobs (Kommandant, Brute, Rammbock) bei neutralem Wellen-Direktor
@@ -55,8 +70,14 @@ public final class WaveSimulator {
     }
 
     public static NightPlan simulate(BalanceConfig config, int chaos, Night night) {
-        boolean elite = chaos >= config.getInt("waves.elite_wave_chaos");
-        boolean boss = elite && chaos >= config.getInt("waves.boss_wave_chaos");
+        return simulate(config, chaos, night, Season.NONE);
+    }
+
+    public static NightPlan simulate(BalanceConfig config, int baseChaos, Night night, Season season) {
+        int chaos = Math.max(0, baseChaos) + season.chaosBonus(config);
+        if (season.finale() && night == Night.WARMUP) night = Night.NORMAL;
+        boolean elite = season.finale() || chaos >= config.getInt("waves.elite_wave_chaos");
+        boolean boss = elite && (season.finale() || chaos >= config.getInt("waves.boss_wave_chaos"));
         int lastMobWave = elite ? 4 : 3;
         int locations = config.getInt("waves.spawn_locations");
         int cap = config.getInt("waves.max_wave_mobs");
@@ -130,13 +151,22 @@ public final class WaveSimulator {
      * Tabelle je Chaos-Stufe. Mit Log-Daten zusätzlich die Hochrechnung "Core-Verlust und NPC-Tode"
      * aus den gemessenen Werten je gespawntem Mob.
      */
-    public static String format(BalanceConfig config, int[] chaosLevels, int coreMax, LogAnalysis.Result log) {
+    public static String format(BalanceConfig config, int[] chaosLevels, int coreMax, LogAnalysis.Result log,
+                                Season season) {
         StringBuilder out = new StringBuilder("## Testlauf Wellenstärke\n\n");
         out.append("Schlimmster Fall (kein Mob stirbt), ohne Boss. HP-Punkte = Mobs × HP-Faktor des Tiers.\n"
                 + "Prognose = gemessene Werte je Mob × geplante Mobs (grob; ohne Cap).\n"
                 + "≥/≤ = kein Messwert für das Tier, Unter-/Obergrenze aus dem nächsten gemessenen Tier.\n"
                 + "Nicht enthalten: Creeper-Zusatzschaden, Sonderrollen, Boss, Nacht-Themen.\n\n");
+        if (season.difficulty() > 0) {
+            out.append(String.format(Locale.GERMANY, "Saison-Stufe %d: Spalte Chaos = wirksames Chaos "
+                    + "(Stufe gibt +%d).%n%n", season.difficulty(), season.chaosBonus(config)));
+        }
+        if (season.finale()) {
+            out.append("Saison-Finale: Elite- und Boss-Welle unabhängig vom Chaos, keine Aufwärmnacht.\n\n");
+        }
         for (Night night : Night.values()) {
+            if (season.finale() && night == Night.WARMUP) continue;
             out.append("### ").append(switch (night) {
                 case NORMAL -> "Normale Nacht";
                 case WARMUP -> "Aufwärmnacht";
@@ -145,9 +175,9 @@ public final class WaveSimulator {
             out.append("| Chaos | Mobs je Welle | Tier je Welle | Verstärkung | Mobs | Sonder Ø | HP-Punkte | Core-Schaden Ø (1 Treffer je Mob) | Boss | Prognose Core-Verlust | NPC-Tode |\n");
             out.append("|---|---|---|---|---|---|---|---|---|---|---|\n");
             for (int chaos : chaosLevels) {
-                NightPlan p = simulate(config, chaos, night);
+                NightPlan p = simulate(config, chaos, night, season);
                 out.append(String.format(Locale.GERMANY, "| %d | %s | %s | %d | %d%s | %.1f | %.0f | %.0f | %s | %s |%n",
-                        chaos, join(p.waveMobs()), join(p.waveTiers()), p.reinforcements(), p.mobs(),
+                        p.chaos(), join(p.waveMobs()), join(p.waveTiers()), p.reinforcements(), p.mobs(),
                         p.capped() ? " (Cap)" : "", p.specials(), p.hpPoints(), p.damage(),
                         p.boss() ? "ja" : "–", forecast(p, p.waveTiers().get(0), coreMax, log)));
             }

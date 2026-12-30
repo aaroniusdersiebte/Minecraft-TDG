@@ -33,11 +33,13 @@ public final class BalancingSimulator {
               --workers a=2,b=1    NPC-Aufstellung von Hand (gatherer, miner, farmer, …)
               --towers archer=2    Türme (archer, cannon, healer, armor)
               --chaos 0,100,300    Chaos-Stufen für den Wellen-Testlauf
+              --difficulty 0       Saison-Stufe (Chaos-Aufschlag season.chaos_per_difficulty, max. season.max_difficulty)
+              --finale false       true = Saison-Finale (Elite- und Boss-Welle erzwungen, keine Aufwärmnacht)
               --days 5  --speed 0  --expertise 0  --yield 0  --deaths 1  --duty 0.3  --core <HP> (Standard: letztes core_hp_max im Log, sonst 100)
               --out <Datei>        Bericht zusätzlich als Markdown speichern""";
 
     private static final List<String> OPTIONS = List.of("dir", "log", "config", "npcs", "workers", "towers",
-            "chaos", "days", "speed", "expertise", "yield", "deaths", "duty", "core", "out");
+            "chaos", "difficulty", "finale", "days", "speed", "expertise", "yield", "deaths", "duty", "core", "out");
 
     private BalancingSimulator() {}
 
@@ -81,7 +83,8 @@ public final class BalancingSimulator {
         }
 
         out.append(WaveSimulator.format(config, chaosLevels(options.getOrDefault("chaos", "0,50,100,200,300,500")),
-                number(options, "core", log != null && log.lastCoreMax() > 0 ? log.lastCoreMax() : 100), log));
+                number(options, "core", log != null && log.lastCoreMax() > 0 ? log.lastCoreMax() : 100), log,
+                season(options, config)));
 
         Map<String, Integer> workers;
         Path npcs = path(options, "npcs", dir.resolve(levelName(dir)).resolve("chaosstream/npcs.json"));
@@ -115,6 +118,19 @@ public final class BalancingSimulator {
             Files.writeString(Path.of(options.get("out")), report, StandardCharsets.UTF_8);
         }
         return report;
+    }
+
+    private static WaveSimulator.Season season(Map<String, String> options, BalanceConfig config) {
+        int difficulty = number(options, "difficulty", 0);
+        int max = config.getInt("season.max_difficulty");
+        if (difficulty < 0 || difficulty > max) {
+            throw new IllegalArgumentException("--difficulty braucht eine Stufe von 0 bis " + max);
+        }
+        String finale = options.getOrDefault("finale", "false");
+        if (!finale.equals("true") && !finale.equals("false")) {
+            throw new IllegalArgumentException("--finale braucht true oder false");
+        }
+        return new WaveSimulator.Season(difficulty, finale.equals("true"));
     }
 
     /** Wie DataFiles: "level-name" aus server.properties, sonst "world". */

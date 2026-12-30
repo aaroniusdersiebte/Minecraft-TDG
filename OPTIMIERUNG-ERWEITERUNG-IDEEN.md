@@ -70,7 +70,6 @@ Von Sitzungen (Tool idee_vorschlagen) und der Ideen-Werkstatt im Sitzungs-Dashbo
 | # | Thema | Befund → Vorschlag | Aufw. |
 |---|---|---|---|
 | VS2 | Produktionsketten fressen Rohstoffe, Turm-Upgrades unbezahlbar | ResourceManager.processProductionChains verarbeitet alle 2 Min sämtliche Rohstoffe, auch ohne Verarbeiter-NPC (ProductionChain.convert); der Simulator zeigt bei 2 Eisen-Sammlern höchstens 10/15 Eisen, kein Turm-Upgrade wird je bezahlbar. Vorschlag: Ketten an Verarbeiter-NPCs koppeln und/oder Rohstoff-Reserve behalten. | S |
-| VS3 | Balancing-Simulator kennt Saison-Stufen und Finale nicht | WaveManager addiert seit MG8 season.difficulty × chaos_per_difficulty und erzwingt im Finale Elite-/Boss-Welle; sim/WaveSimulator.java bildet beides nicht ab. Als Simulator-Option nachziehen. | S |
 | VS4 | Uncommittete Quelldateien: master ist nicht baubar | Viele Java-Dateien aus früheren Sitzungen sind untracked (z. B. ChaosSettingsManager-Änderungen, NightDirector, util/DataFiles; `git status -uall src`: ~90 ??) → Commits/CI auf master sind vermutlich nicht baubar. Gesamtstand prüfen und committen, wenn keine Sitzung mehr arbeitet. | S |
 
 
