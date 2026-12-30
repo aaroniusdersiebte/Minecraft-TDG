@@ -1,6 +1,7 @@
 package com.chaosstream.config;
 
 import com.chaosstream.TestBootstrap;
+import com.chaosstream.Tower;
 import com.chaosstream.TowerLevelConfig;
 import com.chaosstream.TowerType;
 import com.chaosstream.WaveScalingCalculator;
@@ -9,6 +10,7 @@ import com.chaosstream.npc.NPCClass;
 import com.chaosstream.util.DataFiles;
 import com.google.gson.JsonParser;
 import net.minecraft.entity.EntityType;
+import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -123,6 +125,19 @@ class BalanceConfigTest {
         assertEquals(600, BalanceConfig.get().getInt("waves.warning_ticks"));
         assertEquals(40, BalanceConfig.get().getInt("waves.min_spawn_distance"));
         assertEquals(2, WaveScalingCalculator.getMobCount(1, 0));
+    }
+
+    @Test
+    void towerWithoutEnoughAmmoForAShotNeedsReload() throws IOException {
+        BalanceConfig.load(write("{\"towers\":{\"archer\":{\"ammo_per_shot\":12}},"
+                + "\"costs\":{\"tower_reload_ammo\":0}}"));
+        Tower tower = new Tower(BlockPos.ORIGIN, TowerType.ARCHER, null);
+        assertFalse(tower.needsReload());
+
+        tower.consumeAmmo(); // 8 Schuss übrig, 12 nötig
+
+        assertTrue(tower.needsReload());
+        assertEquals(5, BalanceConfig.get().getInt("costs.tower_reload_ammo"));
     }
 
     @Test

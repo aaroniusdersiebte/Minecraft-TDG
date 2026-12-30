@@ -12,6 +12,10 @@ public class Tower {
     private int currentCooldown;
     private UUID ownerUUID;
 
+    // Turm-Level 1–3 (MG5: Upgrades über Village Terminal, Boni siehe TowerLevelConfig)
+    private static final int DEFAULT_LEVEL = TowerLevelConfig.MIN_LEVEL;
+    private int level = DEFAULT_LEVEL;
+
     // Munitions-System
     private static final int MAX_AMMO = 20;
     private static final double RELOAD_THRESHOLD = 0.4; // <40% triggers reload
@@ -65,7 +69,7 @@ public class Tower {
     }
 
     public void resetCooldown() {
-        this.currentCooldown = type.getAttackCooldown();
+        this.currentCooldown = getEffectiveCooldown();
     }
 
     public void tickCooldown() {
@@ -75,10 +79,55 @@ public class Tower {
     }
 
     /**
-     * Gibt das Tower-Level zurück (Platzhalter für zukünftiges Upgrade-System)
+     * Gibt das Tower-Level zurück
+     *
+     * @return Level (1 bis TowerLevelConfig.MAX_LEVEL)
      */
     public int getLevel() {
-        return 1; // TODO: Level-System implementieren
+        return level;
+    }
+
+    /**
+     * Setzt das Tower-Level (wird auf 1 bis MAX_LEVEL begrenzt)
+     *
+     * @param level neues Level
+     */
+    public void setLevel(int level) {
+        this.level = TowerLevelConfig.clampLevel(level);
+    }
+
+    /**
+     * @return true, wenn der Turm bereits die Höchststufe hat
+     */
+    public boolean isMaxLevel() {
+        return level >= TowerLevelConfig.MAX_LEVEL;
+    }
+
+    /**
+     * Reichweite bzw. Aura-Radius inkl. Stufen-Bonus (ohne externe Buffs wie Wachturm)
+     *
+     * @return effektive Reichweite in Blöcken
+     */
+    public double getEffectiveRange() {
+        return type.getRange() * TowerLevelConfig.getRangeMultiplier(level);
+    }
+
+    /**
+     * Schaden bzw. Heilmenge inkl. Stufen-Bonus
+     *
+     * @return effektiver Schaden
+     */
+    public float getEffectiveDamage() {
+        return type.getDamage() * TowerLevelConfig.getDamageMultiplier(level);
+    }
+
+    /**
+     * Angriffs-Cooldown bzw. Puls-Intervall inkl. Stufen-Bonus (mindestens 1 Tick)
+     *
+     * @return effektiver Cooldown in Ticks
+     */
+    public int getEffectiveCooldown() {
+        return Math.max(1, (int) Math.round(type.getAttackCooldown() * TowerLevelConfig.getCooldownMultiplier(level)));
     }
 
     // ==================== MUNITIONS-SYSTEM ====================
@@ -108,7 +157,8 @@ public class Tower {
      * Braucht der Turm Nachladen? (<40%)
      */
     public boolean needsReload() {
-        return currentAmmo < (MAX_AMMO * RELOAD_THRESHOLD);
+        // !hasAmmo(): bei hohem ammo_per_shot reicht der Rest auch über der Schwelle für keinen Schuss
+        return currentAmmo < (MAX_AMMO * RELOAD_THRESHOLD) || !hasAmmo();
     }
 
     /**
@@ -153,6 +203,7 @@ public class Tower {
         json.addProperty("z", position.getZ());
         json.addProperty("type", type.getId());
         json.addProperty("currentAmmo", currentAmmo);
+        json.addProperty("level", level);
         if (ownerUUID != null) {
             json.addProperty("owner", ownerUUID.toString());
         }
@@ -170,6 +221,9 @@ public class Tower {
         UUID owner = json.has("owner") ? UUID.fromString(json.get("owner").getAsString()) : null;
         // Lade Munition (default: MAX_AMMO für Rückwärtskompatibilität)
         int ammo = json.has("currentAmmo") ? json.get("currentAmmo").getAsInt() : MAX_AMMO;
-        return new Tower(id, pos, type, owner, ammo);
+        Tower tower = new Tower(id, pos, type, owner, ammo);
+        // Level (fehlt in alten Daten -> 1)
+        tower.setLevel(json.has("level") ? json.get("level").getAsInt() : DEFAULT_LEVEL);
+        return tower;
     }
 }
