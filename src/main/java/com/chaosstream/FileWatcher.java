@@ -1,33 +1,25 @@
 package com.chaosstream;
 
 import com.chaosstream.bridge.CommandDedupe;
+import com.chaosstream.bridge.CommandInbox;
 import com.chaosstream.command.CommandCall;
 import com.chaosstream.command.ViewerCommandRegistry;
 import com.chaosstream.viewer.CommandResultManager;
-import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import net.minecraft.server.MinecraftServer;
 
 import java.io.File;
-import java.io.FileReader;
 import java.nio.file.*;
 import java.util.Queue;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class FileWatcher {
     private static final String COMMANDS_DIR = "chaos-commands";
-    private static final Gson GSON = new Gson();
 
     private Thread watcherThread;
     private final AtomicBoolean running = new AtomicBoolean(false);
-
-    // WICHTIG: Track verarbeitete Dateien um doppelte Verarbeitung zu verhindern
-    // Dateiname -> Zeitstempel der Verarbeitung (ms); abgelaufene Einträge werden beim Prüfen entfernt
-    private final Map<String, Long> recentlyProcessed = new ConcurrentHashMap<>();
-    private static final long RECENTLY_PROCESSED_TTL_MS = 5000; // 5 Sekunden
 
     private final CommandDedupe dedupe = new CommandDedupe(new File("chaos-commands-seen.json"));
 
@@ -51,10 +43,6 @@ public class FileWatcher {
         }
 
         running.set(true);
-
-        // WICHTIG: Initial Scan für existierende Dateien BEVOR Watcher startet!
-        // Verarbeite alle JSON-Dateien die bereits im Ordner liegen
-        processExistingFiles();
 
         watcherThread = new Thread(this::watchDirectory, "ChaosStream-FileWatcher");
         watcherThread.setDaemon(true);
@@ -83,195 +71,36 @@ public class FileWatcher {
         ChaosMod.LOGGER.info("File watcher stopped");
     }
 
+    private static final long IDLE_SCAN_MS = 1000;
+    private static final long RETRY_SCAN_MS = 100;
+    private static final long STALE_FILE_MS = 5 * 60 * 1000L;
+
     /**
-     * Verarbeitet alle existierenden JSON-Dateien beim Start
-     * Alte Files (>5 Minuten) werden gelöscht um doppelte Verarbeitung zu vermeiden
+     * MB17: läuft komplett im Watcher-Thread (auch der Start-Scan). Watch-Events wecken nur auf,
+     * verarbeitet wird immer der ganze Ordner – so gehen auch bei OVERFLOW keine Dateien verloren.
      */
-    private void processExistingFiles() {
-        File dir = new File(COMMANDS_DIR);
-        if (!dir.exists() || !dir.isDirectory()) {
-            return;
-        }
-
-        File[] files = dir.listFiles((d, name) -> name.endsWith(".json"));
-        if (files == null || files.length == 0) {
-            ChaosMod.LOGGER.info("No existing command files found in {}", COMMANDS_DIR);
-            return;
-        }
-
-        long currentTime = System.currentTimeMillis();
-        long fiveMinutesAgo = currentTime - (5 * 60 * 1000); // 5 Minuten in Millisekunden
-
-        int processedCount = 0;
-        int deletedCount = 0;
-
-        ChaosMod.LOGGER.info("Found {} existing command file(s) - checking age...", files.length);
-        for (File file : files) {
-            long fileAge = file.lastModified();
-
-            if (fileAge < fiveMinutesAgo) {
-                // Alte Datei - lösche sie
-                if (file.delete()) {
-                    ChaosMod.LOGGER.debug("Deleted old command file: {} (älter als 5 Minuten)", file.getName());
-                    deletedCount++;
-                } else {
-                    ChaosMod.LOGGER.warn("Konnte alte Datei nicht löschen: {}", file.getName());
-                }
-            } else {
-                // Neue Datei - verarbeite sie
-                ChaosMod.LOGGER.debug("Processing existing file: {}", file.getName());
-                processCommandFile(file);
-                processedCount++;
-            }
-        }
-        ChaosMod.LOGGER.info("Finished processing existing command files: {} verarbeitet, {} alte gelöscht",
-            processedCount, deletedCount);
-    }
-
     private void watchDirectory() {
-        try {
-            Path path = Paths.get(COMMANDS_DIR);
-            WatchService watchService = FileSystems.getDefault().newWatchService();
-            // WICHTIG: CREATE + MODIFY weil Windows CMD "echo > file" manchmal MODIFY statt CREATE auslöst!
-            // Doppeltes Processing wird durch File.delete() verhindert (Datei wird nach Verarbeitung gelöscht)
+        Path path = Paths.get(COMMANDS_DIR);
+        CommandInbox inbox = new CommandInbox(path.toFile(), this::dispatch);
+        try (WatchService watchService = FileSystems.getDefault().newWatchService()) {
+            // CREATE + MODIFY, weil Windows CMD "echo > file" manchmal MODIFY statt CREATE auslöst
             path.register(watchService,
                 StandardWatchEventKinds.ENTRY_CREATE,
                 StandardWatchEventKinds.ENTRY_MODIFY);
 
-            ChaosMod.LOGGER.info("Watching for command files in: {} (CREATE + MODIFY events)", path.toAbsolutePath());
-
+            inbox.deleteStale(System.currentTimeMillis(), STALE_FILE_MS);
             while (running.get()) {
-                WatchKey key;
-                try {
-                    key = watchService.poll(java.util.concurrent.TimeUnit.SECONDS.toMillis(1),
-                                          java.util.concurrent.TimeUnit.MILLISECONDS);
-                } catch (InterruptedException e) {
-                    break;
+                boolean retry = inbox.scan(System.currentTimeMillis(), running::get);
+                WatchKey key = watchService.poll(retry ? RETRY_SCAN_MS : IDLE_SCAN_MS, TimeUnit.MILLISECONDS);
+                if (key != null) {
+                    key.pollEvents();
+                    key.reset();
                 }
-
-                if (key == null) continue;
-
-                for (WatchEvent<?> event : key.pollEvents()) {
-                    WatchEvent.Kind<?> kind = event.kind();
-
-                    if (kind == StandardWatchEventKinds.OVERFLOW) {
-                        continue;
-                    }
-
-                    @SuppressWarnings("unchecked")
-                    WatchEvent<Path> ev = (WatchEvent<Path>) event;
-                    Path filename = ev.context();
-
-                    // Only process .json files
-                    if (filename.toString().endsWith(".json")) {
-                        Path fullPath = path.resolve(filename);
-                        processCommandFile(fullPath.toFile());
-                    }
-                }
-
-                key.reset();
-            }
-
-            watchService.close();
-        } catch (Exception e) {
-            ChaosMod.LOGGER.error("Error in file watcher", e);
-        }
-    }
-
-    private static final int MAX_RETRY_ATTEMPTS = 3;
-    private static final int INITIAL_DELAY_MS = 300;
-    private static final int RETRY_DELAY_MS = 300;
-    private static final String ERROR_DIR = COMMANDS_DIR + "/error";
-
-    private void processCommandFile(File file) {
-        try {
-            String fileName = file.getName();
-
-            // WICHTIG: Verhindere doppelte Verarbeitung (CREATE + MODIFY Events)
-            long now = System.currentTimeMillis();
-            recentlyProcessed.values().removeIf(ts -> now - ts > RECENTLY_PROCESSED_TTL_MS);
-            if (recentlyProcessed.containsKey(fileName)) {
-                ChaosMod.LOGGER.debug("File {} already processed recently, skipping", fileName);
-                return;
-            }
-
-            // Wait a bit to ensure file is fully written (erhöht von 100ms auf 300ms)
-            Thread.sleep(INITIAL_DELAY_MS);
-
-            // WICHTIG: Prüfe ob Datei existiert (könnte bereits verarbeitet+gelöscht sein bei MODIFY Events)
-            if (!file.exists()) {
-                ChaosMod.LOGGER.debug("File {} no longer exists (already processed)", fileName);
-                return;
-            }
-
-            // WICHTIG: Prüfe ob Datei lesbar ist (könnte noch geschrieben werden)
-            if (!file.canRead() || file.length() == 0) {
-                ChaosMod.LOGGER.debug("File {} not ready yet (unreadable or empty)", fileName);
-                return;
-            }
-
-            // Markiere als verarbeitet (Eintrag läuft nach RECENTLY_PROCESSED_TTL_MS ab)
-            recentlyProcessed.put(fileName, System.currentTimeMillis());
-
-            // Retry-Mechanismus für Race-Condition mit Streamerbot
-            JsonObject json = null;
-            Exception lastException = null;
-
-            for (int attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
-                try (FileReader reader = new FileReader(file)) {
-                    json = GSON.fromJson(reader, JsonObject.class);
-
-                    if (json != null && json.has("command")) {
-                        // Erfolg - breche Retry-Loop ab
-                        break;
-                    } else {
-                        ChaosMod.LOGGER.debug("Attempt {}/{}: JSON parsed but invalid, retrying...",
-                            attempt, MAX_RETRY_ATTEMPTS);
-                        json = null;
-                    }
-                } catch (Exception e) {
-                    lastException = e;
-                    ChaosMod.LOGGER.debug("Attempt {}/{}: Failed to parse JSON ({}), retrying...",
-                        attempt, MAX_RETRY_ATTEMPTS, e.getMessage());
-                }
-
-                // Warte vor nächstem Versuch (außer beim letzten)
-                if (attempt < MAX_RETRY_ATTEMPTS) {
-                    Thread.sleep(RETRY_DELAY_MS);
-
-                    // Prüfe ob Datei noch existiert
-                    if (!file.exists()) {
-                        ChaosMod.LOGGER.debug("File {} disappeared during retry", fileName);
-                        return;
-                    }
-                }
-            }
-
-            // Prüfe ob Parsing erfolgreich war
-            if (json == null || !json.has("command")) {
-                ChaosMod.LOGGER.warn("Failed to parse command file after {} attempts: {}",
-                    MAX_RETRY_ATTEMPTS, file.getName());
-                if (lastException != null) {
-                    ChaosMod.LOGGER.warn("Last error: {}", lastException.getMessage());
-                }
-                moveToErrorDir(file);
-                return;
-            }
-
-            ChaosMod.LOGGER.debug("Processing command file: {}", file.getName());
-            dispatch(json);
-
-            // Delete the processed file
-            if (file.delete()) {
-                ChaosMod.LOGGER.debug("Deleted processed command file: {}", file.getName());
             }
         } catch (InterruptedException e) {
-            // Server-Stop: Datei liegen lassen, der nächste Start verarbeitet sie
-            Thread.currentThread().interrupt();
+            Thread.currentThread().interrupt(); // Server-Stop
         } catch (Exception e) {
-            ChaosMod.LOGGER.error("Error processing command file: {}", file.getName(), e);
-            // Verschiebe fehlerhafte Dateien in error/ statt zu löschen
-            moveToErrorDir(file);
+            ChaosMod.LOGGER.error("Error in file watcher", e);
         }
     }
 
@@ -294,9 +123,17 @@ public class FileWatcher {
         pending.add(() -> runCommand(command, commandId, json));
         MinecraftServer server = ChaosMod.getServer();
         if (server != null) {
-            server.execute(this::runPending); // auf dem Server-Thread selbst: sofort
+            // MB17: ein Command je Task, damit ein Rückstand nicht in einem Stück läuft
+            server.execute(this::runNext); // auf dem Server-Thread selbst: sofort
         } else {
             runPending();
+        }
+    }
+
+    private void runNext() {
+        Runnable task = pending.poll();
+        if (task != null) {
+            task.run();
         }
     }
 
@@ -325,35 +162,6 @@ public class FileWatcher {
                 CommandResultManager.getInstance().fail(commandId, command, viewer,
                     "internal_error", "Befehl konnte nicht ausgefuehrt werden.");
             }
-        }
-    }
-
-    /**
-     * Verschiebt eine fehlerhafte Datei in den error/ Ordner zur späteren Analyse
-     * statt sie zu löschen.
-     */
-    private void moveToErrorDir(File file) {
-        try {
-            File errorDir = new File(ERROR_DIR);
-            if (!errorDir.exists()) {
-                errorDir.mkdirs();
-            }
-
-            // Füge Timestamp hinzu um Überschreiben zu vermeiden
-            String timestamp = String.valueOf(System.currentTimeMillis());
-            String errorFileName = timestamp + "_" + file.getName();
-            File errorFile = new File(errorDir, errorFileName);
-
-            if (file.renameTo(errorFile)) {
-                ChaosMod.LOGGER.info("Moved failed command file to: {}", errorFile.getPath());
-            } else {
-                // Fallback: Löschen wenn Verschieben fehlschlägt
-                ChaosMod.LOGGER.warn("Could not move file to error dir, deleting: {}", file.getName());
-                file.delete();
-            }
-        } catch (Exception e) {
-            ChaosMod.LOGGER.error("Error moving file to error dir", e);
-            file.delete();
         }
     }
 

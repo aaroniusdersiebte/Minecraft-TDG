@@ -308,6 +308,8 @@ Hauptweg zwischen Mod und Visualizer; die Dateien unten bleiben als **Fallback**
   Gepusht wird automatisch bei jedem `DataFiles.writeAsync` einer Austauschdatei (Tabelle `Bridge.CHANNELS`).
 - Beide Wege laufen durch `FileWatcher.dispatch` (Duplikat-Schutz per `command_id`, `chaos-commands-seen.json`);
   darin nie auf den Server-Thread warten.
+- Datei-Eingang (MB17): `bridge/CommandInbox` scannt `chaos-commands/` ohne Wartezeiten (Watch-Events wecken nur
+  auf). Schreiber sollten tmp + rename nutzen; halbe Dateien werden 2 s lang erneut gelesen, dann → `error/`.
 - Visualizer-Client: `src/modules/MinecraftModule/BridgeClient.js` (ohne `ack` in 3 s → Command als Datei).
 - Status: `/chaos selftest` (Zeile „Bridge“).
 

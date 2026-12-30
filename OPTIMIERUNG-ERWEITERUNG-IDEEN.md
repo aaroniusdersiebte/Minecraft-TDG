@@ -19,7 +19,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 | # | Thema | Kern | Aufw. |
 |---|---|---|---|
 | MB12 | /chaos ohne Rechteprüfung | Kein `.requires()` in `CommandHandler`/`StreamSafety`: jeder Mitspieler kann panic, newvillage, clearnpcs. Ebenso Pakete NPCAction/Patrol/Expedition/SlowMo. Prüfung: Level 2 ODER Server-Host, an jeder `chaos`-Registrierung | S |
-| MB17 | Command-Durchsatz und Start-Blockade | `Thread.sleep(300)` je Datei (~3/s), `processExistingFiles` blockiert den Server-Start, `OVERFLOW` ohne Neu-Scan. Visualizer schreibt tmp+rename, Mod scannt nach | S |
 
 
 ### 1.2 Stream-Sicherheit & Bedienung (Streamer-Komfort)
