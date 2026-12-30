@@ -22,3 +22,6 @@ package-lock.json
 # Minecraft specific
 run/
 mods/
+# Backups / Windows-Downloadmarker
+*.bak
+*Zone.Identifier
