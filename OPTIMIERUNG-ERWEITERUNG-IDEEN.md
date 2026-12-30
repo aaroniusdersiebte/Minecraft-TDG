@@ -39,7 +39,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 | MZ11 | Wetten auf die Nacht | !bet hält/fällt bzw. MVP-Tipp mit Visualizer-Punkten, Auszahlung bei Nacht-Bilanz | M |
 | MZ12 | Chat-Kooperation im Bosskampf | Gemeinsame Aufladeleiste: X Zuschauer tippen !hit → Blitzschlag/Schild; Boss-Konter bei zu wenig | M |
 | MZ13 | NPC-Kosmetik | !farbe, !hut, !titel, !spruch gegen Punkte; bleibt über Permadeath erhalten | M |
-| MZ14 | NPC-Sprechblasen | Kurze Sprüche bei Kampfbeginn, Rettung, Level-Up, Tod; !say mit Filter und Cooldown | S |
 
 
 ### 1.4 Gameplay & Balancing
