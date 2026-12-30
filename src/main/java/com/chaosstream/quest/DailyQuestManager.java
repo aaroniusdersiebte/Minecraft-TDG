@@ -169,8 +169,9 @@ public final class DailyQuestManager {
         WallBlueprintManager.SideStatus side = WallBlueprintManager.getInstance()
             .getSideStatus(server.getOverworld(), vm.getVillageCorePos())[state.side];
         if (side.hash() != state.blueprintHash) {
-            // Neuer Blueprint: sonst wäre der Auftrag durch Neu-Erfassen erfüllbar
-            drawNew(server);
+            // Neuer Blueprint: sonst wäre der Auftrag durch Neu-Erfassen erfüllbar.
+            // tick() vergibt nur tagsüber neu (kein geschenkter Auftrag kurz vor dem Morgen).
+            reset();
             return;
         }
         // Ungeladene Blöcke sind unbekannt, nicht intakt
