@@ -6,6 +6,7 @@ import net.minecraft.item.Items;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * MG10: 4 Rollen (Kämpfer, Sammler, Handwerker, Heiler) mit je 2 Spezialisierungen ab Level 10.
@@ -15,21 +16,21 @@ import java.util.List;
  * {@code !spec} bzw. die Übernahme alter Spielstände ({@link #fromSave}).</p>
  */
 public enum NPCClass {
-    FIGHTER(Role.FIGHTER, "Kämpfer", "§c", 6.0f, Items.IRON_SWORD),
-    GUARDIAN(Role.FIGHTER, "Wächter", "§9", 5.0f, Items.SHIELD),
-    BERSERKER(Role.FIGHTER, "Berserker", "§4", 9.0f, Items.IRON_AXE),
+    FIGHTER(Role.FIGHTER, "Kämpfer", "§c", 6.0f, () -> Items.IRON_SWORD),
+    GUARDIAN(Role.FIGHTER, "Wächter", "§9", 5.0f, () -> Items.SHIELD),
+    BERSERKER(Role.FIGHTER, "Berserker", "§4", 9.0f, () -> Items.IRON_AXE),
 
-    GATHERER(Role.GATHERER, "Sammler", "§a", 4.0f, Items.IRON_PICKAXE),
-    MINER(Role.GATHERER, "Bergmann", "§7", 4.0f, Items.DIAMOND_PICKAXE),
-    FARMER(Role.GATHERER, "Bauer", "§2", 4.0f, Items.IRON_HOE),
+    GATHERER(Role.GATHERER, "Sammler", "§a", 4.0f, () -> Items.IRON_PICKAXE),
+    MINER(Role.GATHERER, "Bergmann", "§7", 4.0f, () -> Items.DIAMOND_PICKAXE),
+    FARMER(Role.GATHERER, "Bauer", "§2", 4.0f, () -> Items.IRON_HOE),
 
-    CRAFTER(Role.CRAFTER, "Handwerker", "§e", 3.0f, Items.IRON_SHOVEL),
-    SMITH(Role.CRAFTER, "Schmied", "§8", 3.0f, Items.ANVIL),
-    BUILDER(Role.CRAFTER, "Baumeister", "§6", 3.0f, Items.BRICKS),
+    CRAFTER(Role.CRAFTER, "Handwerker", "§e", 3.0f, () -> Items.IRON_SHOVEL),
+    SMITH(Role.CRAFTER, "Schmied", "§8", 3.0f, () -> Items.ANVIL),
+    BUILDER(Role.CRAFTER, "Baumeister", "§6", 3.0f, () -> Items.BRICKS),
 
-    HEALER(Role.HEALER, "Heiler", "§d", 2.0f, Items.GOLDEN_APPLE),
-    MEDIC(Role.HEALER, "Sanitäter", "§f", 2.0f, Items.ENCHANTED_GOLDEN_APPLE),
-    ALCHEMIST(Role.HEALER, "Alchemist", "§5", 2.0f, Items.BREWING_STAND);
+    HEALER(Role.HEALER, "Heiler", "§d", 2.0f, () -> Items.GOLDEN_APPLE),
+    MEDIC(Role.HEALER, "Sanitäter", "§f", 2.0f, () -> Items.ENCHANTED_GOLDEN_APPLE),
+    ALCHEMIST(Role.HEALER, "Alchemist", "§5", 2.0f, () -> Items.BREWING_STAND);
 
     /** Die 4 Grundrollen. */
     public enum Role { FIGHTER, GATHERER, CRAFTER, HEALER }
@@ -41,9 +42,10 @@ public enum NPCClass {
     private final String displayName;
     private final String colorCode;
     private final float meleeDamage;
-    private final Item handItem;
+    /** Lazy: {@code Items} erst beim Zugriff laden, sonst braucht der Balancing-Simulator das Bootstrap. */
+    private final Supplier<Item> handItem;
 
-    NPCClass(Role role, String displayName, String colorCode, float meleeDamage, Item handItem) {
+    NPCClass(Role role, String displayName, String colorCode, float meleeDamage, Supplier<Item> handItem) {
         this.role = role;
         this.displayName = displayName;
         this.colorCode = colorCode;
@@ -97,7 +99,7 @@ public enum NPCClass {
     }
 
     public Item getHandItem() {
-        return handItem;
+        return handItem.get();
     }
 
     /** Sammelt diese Klasse Rohstoffe? (Mengen: {@code classes.<id>.output}) */
