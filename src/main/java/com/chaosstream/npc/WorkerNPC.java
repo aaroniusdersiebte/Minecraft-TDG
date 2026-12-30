@@ -35,6 +35,7 @@ public class WorkerNPC {
     private int damageDealt;              // Total Damage Dealt
     private BlockPos lastPosition;        // Letzte bekannte Position
     private long spawnTime;               // Spawn-Timestamp
+    private int daysSurvived = 0;         // Überlebte Nächte dieses NPCs
 
     // XP & Level-System
     private int xp = 0;                   // Aktuelle XP
@@ -45,6 +46,9 @@ public class WorkerNPC {
     private UUID followerOf = null;       // UUID des Spielers dem gefolgt wird (null = nicht following)
     private Map<ResourceType, Integer> followerInventory = new EnumMap<>(ResourceType.class);  // Ressourcen während Follow
 
+    // Expeditions-System
+    private boolean onExpedition = false; // True während NPC auf Expedition ist (ausgeschlossen von Combat/Arbeit/Economy)
+
     // Combat-State (transient - nicht persistiert)
     private transient boolean inCombat = false;  // True wenn NPC gerade kämpft
     private transient long lastDamageTick = 0;   // Server-Tick bei letztem Schaden
@@ -52,6 +56,7 @@ public class WorkerNPC {
     private transient boolean hasArmorBuff = false; // Rüstungs-Buff aktiv (+20 HP)
     private transient boolean hasAlchemistBuff = false; // Trank-Buff aktiv (+25% DMG)
     private transient boolean hasPushBoost = false; // Viewer-Boost aktiv (+50% Output)
+    private transient volatile BlockPos patrolTarget = null; // Externes Ziel aus MAP-Tab (GoToPointGoal)
 
     /**
      * Konstruktor für neuen Worker-NPC
@@ -75,6 +80,17 @@ public class WorkerNPC {
     public WorkerNPC(UUID uuid, String viewerName, NPCClass npcClass, UUID entityUUID,
                      int kills, int damageDealt, BlockPos lastPosition, long spawnTime, WorkerState state,
                      int xp, int level, StatContainer stats, UUID followerOf, Map<ResourceType, Integer> followerInventory) {
+        this(uuid, viewerName, npcClass, entityUUID, kills, damageDealt, lastPosition, spawnTime, state,
+            xp, level, stats, followerOf, followerInventory, false);
+    }
+
+    /**
+     * Konstruktor für Deserialisierung (aus JSON) inkl. Expeditions-Flag
+     */
+    public WorkerNPC(UUID uuid, String viewerName, NPCClass npcClass, UUID entityUUID,
+                     int kills, int damageDealt, BlockPos lastPosition, long spawnTime, WorkerState state,
+                     int xp, int level, StatContainer stats, UUID followerOf, Map<ResourceType, Integer> followerInventory,
+                     boolean onExpedition) {
         this.uuid = uuid;
         this.viewerName = viewerName;
         this.npcClass = npcClass;
@@ -89,6 +105,7 @@ public class WorkerNPC {
         this.stats = stats != null ? stats : new StatContainer();  // Fallback für alte Saves
         this.followerOf = followerOf;  // Kann null sein
         this.followerInventory = followerInventory != null ? followerInventory : new EnumMap<>(ResourceType.class);
+        this.onExpedition = onExpedition;
     }
 
     // === Getters ===
@@ -121,6 +138,18 @@ public class WorkerNPC {
         return lastPosition;
     }
 
+    public BlockPos getPatrolTarget() {
+        return patrolTarget;
+    }
+
+    public void setPatrolTarget(BlockPos patrolTarget) {
+        this.patrolTarget = patrolTarget;
+    }
+
+    public void clearPatrolTarget() {
+        this.patrolTarget = null;
+    }
+
     public long getSpawnTime() {
         return spawnTime;
     }
@@ -135,6 +164,14 @@ public class WorkerNPC {
 
     public StatContainer getStats() {
         return stats;
+    }
+
+    public int getDaysSurvived() {
+        return daysSurvived;
+    }
+
+    public void setDaysSurvived(int daysSurvived) {
+        this.daysSurvived = daysSurvived;
     }
 
     // === Setters ===
@@ -216,6 +253,16 @@ public class WorkerNPC {
      */
     public int getTotalInventorySize() {
         return followerInventory.values().stream().mapToInt(Integer::intValue).sum();
+    }
+
+    // === Expeditions-System ===
+
+    public boolean isOnExpedition() {
+        return onExpedition;
+    }
+
+    public void setOnExpedition(boolean onExpedition) {
+        this.onExpedition = onExpedition;
     }
 
     // === Combat-State ===

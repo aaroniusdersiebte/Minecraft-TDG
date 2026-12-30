@@ -27,6 +27,12 @@ public class TowerItemHelper {
             case CANNON:
                 item = new ItemStack(Items.TNT);
                 break;
+            case HEALER:
+                item = new ItemStack(Items.GOLDEN_APPLE);
+                break;
+            case ARMORER:
+                item = new ItemStack(Items.SHIELD);
+                break;
             default:
                 item = new ItemStack(Items.STONE_BRICKS);
         }
@@ -97,6 +103,18 @@ public class TowerItemHelper {
      */
     public static List<String> getStatsDescription(TowerType type) {
         List<String> stats = new ArrayList<>();
+
+        if (type.getCategory() == TowerCategory.SUPPORT) {
+            stats.add("Radius: " + (int)type.getRange() + " blocks");
+            stats.add("Pulse Interval: " + (type.getAttackCooldown() / 20.0) + "s");
+            if (type == TowerType.HEALER) {
+                stats.add("Heal/Pulse: " + type.getDamage() + " HP");
+            } else if (type == TowerType.ARMORER) {
+                stats.add("Resistance " + (type.getEffectAmplifier() + 1));
+            }
+            return stats;
+        }
+
         stats.add("Range: " + (int)type.getRange() + " blocks");
         stats.add("Damage: " + type.getDamage());
         stats.add("Attack Speed: " + (type.getAttackCooldown() / 20.0) + "s");

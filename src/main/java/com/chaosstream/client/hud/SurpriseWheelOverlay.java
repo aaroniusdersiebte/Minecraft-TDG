@@ -63,8 +63,30 @@ public class SurpriseWheelOverlay {
     };
     private static final int EVENT_COUNT = 8;
 
+    // Boss-Typen mit Farben (muss mit Server BossType enum übereinstimmen! FIRE/ICE/POISON/LIGHTNING)
+    private static final String[] BOSS_NAMES = {
+        "Inferno-Tyrann", // 0 - FIRE
+        "Frost-Monarch",  // 1 - ICE
+        "Pest-Ältester",  // 2 - POISON
+        "Sturm-Rufer"     // 3 - LIGHTNING
+    };
+    private static final String[] BOSS_ICONS = {
+        "🔥", // 🔥 Feuer
+        "❄",       // ❄ Eis
+        "☠",       // ☠ Gift
+        "⚡"        // ⚡ Blitz
+    };
+    private static final int[] BOSS_COLORS = {
+        0xFFFF6600,  // Orange - Feuer
+        0xFF66DDFF,  // Cyan - Eis
+        0xFF44DD44,  // Grün - Gift
+        0xFFFFEE44   // Gelb - Blitz
+    };
+    private static final int BOSS_COUNT = 4;
+
     // State
     private boolean active = false;
+    private boolean isBossRoll = false;
     private String viewerName = "";
     private int resultIndex = 0;
     private long startTime = 0;
@@ -83,12 +105,30 @@ public class SurpriseWheelOverlay {
      * Startet die Animation
      */
     public void startAnimation(String viewerName, int resultIndex, long seed) {
+        this.isBossRoll = false;
         this.viewerName = viewerName;
         this.resultIndex = resultIndex;
         this.seed = seed;
         this.startTime = System.currentTimeMillis();
         this.active = true;
     }
+
+    /**
+     * Startet die Boss-Auswahl-Animation (Wave 5) - selbes Overlay, eigener Datensatz/Header.
+     */
+    public void startBossAnimation(int resultIndex, long seed) {
+        this.isBossRoll = true;
+        this.viewerName = "";
+        this.resultIndex = resultIndex;
+        this.seed = seed;
+        this.startTime = System.currentTimeMillis();
+        this.active = true;
+    }
+
+    private String[] activeNames() { return isBossRoll ? BOSS_NAMES : EVENT_NAMES; }
+    private String[] activeIcons() { return isBossRoll ? BOSS_ICONS : EVENT_ICONS; }
+    private int[] activeColors() { return isBossRoll ? BOSS_COLORS : EVENT_COLORS; }
+    private int activeCount() { return isBossRoll ? BOSS_COUNT : EVENT_COUNT; }
 
     /**
      * Rendert das Overlay
@@ -125,14 +165,16 @@ public class SurpriseWheelOverlay {
         drawBorder(context, panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT, borderColor, 2);
 
         // Header
-        String header = "\u2728 ÜBERRASCHUNG \u2728"; // ✨
+        String header = isBossRoll ? "\u26A1 BOSS ERSCHEINT \u26A1" : "\u2728 ÜBERRASCHUNG \u2728";
         int headerWidth = textRenderer.getWidth(header);
         context.drawText(textRenderer, header, panelX + (PANEL_WIDTH - headerWidth) / 2, panelY + PADDING, BORDER_COLOR, false);
 
-        // Viewer-Name
-        String byText = "von " + viewerName;
-        int byWidth = textRenderer.getWidth(byText);
-        context.drawText(textRenderer, byText, panelX + (PANEL_WIDTH - byWidth) / 2, panelY + PADDING + 12, 0xFF888888, false);
+        // Viewer-Name (nur bei Surprise-Events, Boss-Auswahl hat keinen Auslöser-Viewer)
+        if (!isBossRoll) {
+            String byText = "von " + viewerName;
+            int byWidth = textRenderer.getWidth(byText);
+            context.drawText(textRenderer, byText, panelX + (PANEL_WIDTH - byWidth) / 2, panelY + PADDING + 12, 0xFF888888, false);
+        }
 
         // Spinner-Bereich
         int spinnerY = panelY + 40;
@@ -159,14 +201,15 @@ public class SurpriseWheelOverlay {
         double easeOut = 1.0 - Math.pow(1.0 - progress, 3); // Cubic ease-out
 
         // Gesamte Rotationen + finale Position
+        int count = activeCount();
         int totalSpins = 5 + spinRandom.nextInt(3); // 5-7 volle Rotationen
-        double totalProgress = (totalSpins * EVENT_COUNT) + resultIndex + (spinRandom.nextDouble() * 0.3);
-        int currentIndex = (int) (totalProgress * easeOut) % EVENT_COUNT;
+        double totalProgress = (totalSpins * count) + resultIndex + (spinRandom.nextDouble() * 0.3);
+        int currentIndex = (int) (totalProgress * easeOut) % count;
 
         // Zeige aktuelles Element
-        String icon = EVENT_ICONS[currentIndex];
-        String name = EVENT_NAMES[currentIndex];
-        int color = EVENT_COLORS[currentIndex];
+        String icon = activeIcons()[currentIndex];
+        String name = activeNames()[currentIndex];
+        int color = activeColors()[currentIndex];
 
         // Flicker-Effekt
         if ((elapsed / 50) % 2 == 0 && progress < 0.8) {
@@ -190,9 +233,9 @@ public class SurpriseWheelOverlay {
      * Rendert das finale Ergebnis
      */
     private void renderResult(DrawContext context, TextRenderer textRenderer, int panelX, int y, long elapsed) {
-        String icon = EVENT_ICONS[resultIndex];
-        String name = EVENT_NAMES[resultIndex];
-        int color = EVENT_COLORS[resultIndex];
+        String icon = activeIcons()[resultIndex];
+        String name = activeNames()[resultIndex];
+        int color = activeColors()[resultIndex];
 
         // Pulsierender Effekt
         double pulse = 1.0 + Math.sin(elapsed / 150.0) * 0.2;

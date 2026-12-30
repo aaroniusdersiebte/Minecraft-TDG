@@ -8,7 +8,11 @@ import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.CreeperEntity;
+import net.minecraft.entity.mob.HoglinEntity;
 import net.minecraft.entity.mob.MobEntity;
+import net.minecraft.entity.mob.RavagerEntity;
+import net.minecraft.entity.mob.VindicatorEntity;
+import net.minecraft.entity.mob.WitchEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.server.world.ServerWorld;
@@ -20,42 +24,174 @@ import java.util.Random;
 public class SpawnUtils {
     private static final Random RANDOM = new Random();
 
-    public static void spawnMob(ServerWorld world, EntityType<?> type, BlockPos pos) {
+    // Neue Gegner-Rollen (Phase D2): Chancen für Rollen-Zuweisung beim Spawn
+    private static final double WITCH_SUPPORT_CHANCE = 0.4; // 40% der Hexen werden Supporter
+
+    public static MobEntity spawnMob(ServerWorld world, EntityType<?> type, BlockPos pos) {
         if (type.create(world) instanceof MobEntity mob) {
             mob.refreshPositionAndAngles(pos, 0, 0);
             mob.initialize(world, world.getLocalDifficulty(pos), SpawnReason.NATURAL, null, null);
 
-            // Add Tower Defense AI if village core is set
-            VillageManager villageManager = ChaosMod.getVillageManager();
-            if (villageManager != null && villageManager.hasVillageCore()) {
-                BlockPos corePos = villageManager.getVillageCorePos();
-                if (mob instanceof CreeperEntity creeper) {
-                    mob.goalSelector.add(0, new SapperBreachGoal(creeper, corePos));
-                }
-                mob.goalSelector.add(1, new AttackVillageCoreGoal(mob, corePos));
-                ChaosMod.LOGGER.debug("Added TD goal to {} targeting core at {}", type.getName().getString(), corePos);
-            }
+            addTowerDefenseGoals(mob);
+            maybeApplyWitchSupportRole(mob);
 
             world.spawnEntity(mob);
+            NightLogSummary.countSpawn();
+            return mob;
+        }
+        return null;
+    }
+
+    /**
+     * Verwandelt einen Teil der gespawnten Hexen in "Hexen-Supporter" (siehe WitchSupportGoal):
+     * statt Tränke zu werfen, buffen sie nahe Mobs und halten selbst Abstand.
+     * Priorität 0 gewinnt gegen AttackVillageCoreGoal (Priorität 1) für MOVE/LOOK.
+     */
+    private static void maybeApplyWitchSupportRole(MobEntity mob) {
+        if (!(mob instanceof WitchEntity)) return;
+        if (RANDOM.nextDouble() >= WITCH_SUPPORT_CHANCE) return;
+
+        mob.goalSelector.add(0, new WitchSupportGoal(mob));
+        mob.getCommandTags().add("chaos_support");
+        mob.setCustomName(Text.literal("§d[Hexen-Supporter]"));
+        mob.setCustomNameVisible(true);
+    }
+
+    /**
+     * Spawnt einen "Kommandanten" (Vindicator mit Strength-Aura, siehe CommanderAuraGoal).
+     * Buffed nahe Mobs passiv, kämpft daneben normal weiter (TD-Goal + Aura sind kompatibel,
+     * da CommanderAuraGoal keine Controls beansprucht).
+     */
+    public static MobEntity spawnCommander(ServerWorld world, BlockPos pos, int tier) {
+        VindicatorEntity mob = EntityType.VINDICATOR.create(world);
+        if (mob == null) return null;
+
+        mob.refreshPositionAndAngles(pos, 0, 0);
+        mob.initialize(world, world.getLocalDifficulty(pos), SpawnReason.NATURAL, null, null);
+
+        addTowerDefenseGoals(mob);
+        mob.goalSelector.add(2, new CommanderAuraGoal(mob));
+
+        mob.equipStack(EquipmentSlot.OFFHAND, new ItemStack(Items.WHITE_BANNER));
+        mob.setCustomName(Text.literal("§4§l⚔ Kommandant ⚔"));
+        mob.setCustomNameVisible(true);
+        mob.getCommandTags().add("chaos_support");
+        mob.getCommandTags().add("chaos_commander");
+
+        applyTierEnhancements(mob, tier);
+
+        world.spawnEntity(mob);
+        NightLogSummary.countSpawn();
+        ChaosMod.LOGGER.debug("Kommandant gespawnt an {} (Tier {})", pos, tier);
+        return mob;
+    }
+
+    /**
+     * Spawnt eine "Belagerungs-Brute" (Ravager): bricht Wände schneller (siehe
+     * AttackVillageCoreGoal - "chaos_brute"-Tag reduziert WALL_BREAK_HITS) und
+     * verursacht hohen Core-Schaden (RAVAGER = 8, siehe WaveManager.getMobCoreDamage).
+     */
+    public static MobEntity spawnBrute(ServerWorld world, BlockPos pos, int tier) {
+        RavagerEntity mob = EntityType.RAVAGER.create(world);
+        if (mob == null) return null;
+
+        mob.refreshPositionAndAngles(pos, 0, 0);
+        mob.initialize(world, world.getLocalDifficulty(pos), SpawnReason.NATURAL, null, null);
+
+        addTowerDefenseGoals(mob);
+
+        mob.setCustomName(Text.literal("§c§lBelagerungs-Brute"));
+        mob.setCustomNameVisible(true);
+        mob.getCommandTags().add("chaos_brute");
+        mob.setGlowing(true);
+
+        applyTierEnhancements(mob, tier);
+
+        world.spawnEntity(mob);
+        NightLogSummary.countSpawn();
+        ChaosMod.LOGGER.debug("Belagerungs-Brute gespawnt an {} (Tier {})", pos, tier);
+        return mob;
+    }
+
+    /**
+     * Spawnt einen "Rammbock" (Hoglin): bricht Stone/Iron-Wände per Melee auf (siehe
+     * RammbockBreachGoal), prallt aber an Obsidian-Wänden gestaggert ab statt sie zu
+     * durchbrechen - macht das Obsidian-Wall-Upgrade taktisch wertvoll.
+     */
+    public static MobEntity spawnRammbock(ServerWorld world, BlockPos pos, int tier) {
+        HoglinEntity mob = EntityType.HOGLIN.create(world);
+        if (mob == null) return null;
+
+        mob.refreshPositionAndAngles(pos, 0, 0);
+        mob.initialize(world, world.getLocalDifficulty(pos), SpawnReason.NATURAL, null, null);
+        mob.setImmuneToZombification(true);
+
+        addTowerDefenseGoals(mob);
+
+        VillageManager villageManager = ChaosMod.getVillageManager();
+        BlockPos corePos = (villageManager != null && villageManager.hasVillageCore())
+            ? villageManager.getVillageCorePos()
+            : null;
+        if (corePos != null) {
+            mob.goalSelector.add(0, new RammbockBreachGoal(mob, corePos));
+        }
+
+        mob.setCustomName(Text.literal("§6§lRammbock"));
+        mob.setCustomNameVisible(true);
+        mob.getCommandTags().add("chaos_rammbock");
+
+        applyTierEnhancements(mob, tier);
+
+        world.spawnEntity(mob);
+        NightLogSummary.countSpawn();
+        ChaosMod.LOGGER.debug("Rammbock gespawnt an {} (Tier {})", pos, tier);
+        return mob;
+    }
+
+    /**
+     * Wendet die Tier-2..10-Verstärkungen an (extrahiert für Wiederverwendung durch
+     * Commander/Brute-Spawns, die außerhalb des normalen Tier-Switch in spawnEnhancedMob liegen,
+     * sowie durch com.chaosstream.boss für Boss-/Minion-Skalierung).
+     */
+    public static void applyTierEnhancements(MobEntity mob, int tier) {
+        switch (tier) {
+            case 2 -> applyTier2Enhancements(mob);
+            case 3 -> applyTier3Enhancements(mob);
+            case 4 -> applyTier4Enhancements(mob);
+            case 5 -> applyTier5Enhancements(mob);
+            case 6 -> applyTier6Enhancements(mob);
+            case 7 -> applyTier7Enhancements(mob);
+            case 8 -> applyTier8Enhancements(mob);
+            case 9 -> applyTier9Enhancements(mob);
+            case 10 -> applyTier10Enhancements(mob);
+            default -> { /* Tier 1: keine Verstärkung */ }
         }
     }
 
-    public static void spawnEnhancedMob(ServerWorld world, EntityType<?> type, BlockPos pos, int tier) {
+    /**
+     * Fügt die Tower-Defense-Goals hinzu.
+     * Mit Core: Mob läuft zum Core (AttackVillageCoreGoal), Creeper sprengen Wände (SapperBreachGoal).
+     * Ohne Core: AttackVillageCoreGoal läuft im Fallback-Modus (greift Worker/Spieler an).
+     */
+    public static void addTowerDefenseGoals(MobEntity mob) {
+        VillageManager villageManager = ChaosMod.getVillageManager();
+        BlockPos corePos = (villageManager != null && villageManager.hasVillageCore())
+            ? villageManager.getVillageCorePos()
+            : null;
+
+        if (corePos != null && mob instanceof CreeperEntity creeper) {
+            mob.goalSelector.add(0, new SapperBreachGoal(creeper, corePos));
+        }
+        mob.goalSelector.add(1, new AttackVillageCoreGoal(mob, corePos));
+    }
+
+    public static MobEntity spawnEnhancedMob(ServerWorld world, EntityType<?> type, BlockPos pos, int tier) {
         if (type.create(world) instanceof MobEntity mob) {
             mob.refreshPositionAndAngles(pos, 0, 0);
             mob.initialize(world, world.getLocalDifficulty(pos), SpawnReason.NATURAL, null, null);
 
-            // Add Tower Defense AI if village core is set (CRITICAL: Same as spawnMob!)
-            VillageManager villageManager = ChaosMod.getVillageManager();
-            if (villageManager != null && villageManager.hasVillageCore()) {
-                BlockPos corePos = villageManager.getVillageCorePos();
-                if (mob instanceof CreeperEntity creeper) {
-                    mob.goalSelector.add(0, new SapperBreachGoal(creeper, corePos));
-                }
-                mob.goalSelector.add(1, new AttackVillageCoreGoal(mob, corePos));
-                ChaosMod.LOGGER.debug("Added TD goal to enhanced {} (Tier {}) targeting core at {}",
-                    type.getName().getString(), tier, corePos);
-            }
+            addTowerDefenseGoals(mob);
+            maybeApplyWitchSupportRole(mob);
 
             // Apply enhancements based on tier
             switch (tier) {
@@ -88,8 +224,16 @@ public class SpawnUtils {
                     break;
             }
 
+            // Elite-Affix: chaosabhängige Chance auf einen zufälligen Modifikator (max. 1/Mob)
+            int chaosLevel = ChaosMod.getChaosManager() != null ? ChaosMod.getChaosManager().getChaosLevel() : 0;
+            MobAffix affix = MobAffix.rollAffix(chaosLevel, RANDOM);
+            MobAffix.applyToMob(mob, affix);
+
             world.spawnEntity(mob);
+            NightLogSummary.countSpawn();
+            return mob;
         }
+        return null;
     }
 
     private static void applyTier2Enhancements(MobEntity mob) {
@@ -381,34 +525,5 @@ public class SpawnUtils {
             mob.setHealth(mob.getMaxHealth());
         }
         mob.setGlowing(true);
-    }
-
-    /**
-     * Spawnt einen Boss-Mob (Wither Skeleton) mit Tier 10 Enhancements und Custom Name.
-     * Gibt die gespawnte Entity zurück für BossBar-Tracking.
-     */
-    public static MobEntity spawnBossMob(ServerWorld world, BlockPos pos) {
-        MobEntity mob = (MobEntity) EntityType.WITHER_SKELETON.create(world);
-        if (mob == null) return null;
-
-        mob.refreshPositionAndAngles(pos, 0, 0);
-        mob.initialize(world, world.getLocalDifficulty(pos), SpawnReason.NATURAL, null, null);
-
-        // Custom Name
-        mob.setCustomName(Text.literal("§4§l⚡ CHAOS WARDEN ⚡"));
-        mob.setCustomNameVisible(true);
-
-        // Tower Defense AI
-        VillageManager villageManager = ChaosMod.getVillageManager();
-        if (villageManager != null && villageManager.hasVillageCore()) {
-            BlockPos corePos = villageManager.getVillageCorePos();
-            mob.goalSelector.add(1, new AttackVillageCoreGoal(mob, corePos));
-        }
-
-        // Apply Tier 10 enhancements (already nerfed)
-        applyTier10Enhancements(mob);
-
-        world.spawnEntity(mob);
-        return mob;
     }
 }

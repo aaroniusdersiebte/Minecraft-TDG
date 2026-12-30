@@ -6,6 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 public class NPCManagerCrashTest {
 
+    @org.junit.jupiter.api.BeforeAll
+    static void bootstrap() {
+        com.chaosstream.TestBootstrap.init();
+    }
+
+
     @Test
     public void testGetEntityWithNullKeyReturnsNull() {
         NPCManager manager = NPCManager.getInstance();

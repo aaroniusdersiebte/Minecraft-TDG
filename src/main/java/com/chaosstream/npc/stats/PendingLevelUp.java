@@ -16,8 +16,9 @@ public class PendingLevelUp {
     private final UUID workerUUID;
     private final String viewerName;
     private final int newLevel;
-    private final long timestamp;
-    private final long expiresAt;
+    // Nicht final: rückt ein Level-Up in der Warteschlange nach vorne, startet der Timeout neu
+    private long timestamp;
+    private long expiresAt;
     private final List<LevelUpOption> options;  // 3 Optionen
 
     private static final int TIMEOUT_SECONDS = 300;  // 5 Minuten
@@ -60,6 +61,19 @@ public class PendingLevelUp {
 
     public List<LevelUpOption> getOptions() {
         return options;
+    }
+
+    public long getTimestamp() {
+        return timestamp;
+    }
+
+    /**
+     * Aktiviert das Level-Up als vorderstes der Warteschlange:
+     * frischer Timestamp + neuer 5-Minuten-Timeout (Visualizer kündigt es dann neu an)
+     */
+    public void activate() {
+        this.timestamp = System.currentTimeMillis();
+        this.expiresAt = timestamp + (TIMEOUT_SECONDS * 1000L);
     }
 
     /**

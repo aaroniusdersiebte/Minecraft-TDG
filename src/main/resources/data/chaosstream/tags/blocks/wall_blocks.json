@@ -6,6 +6,8 @@
     "minecraft:cracked_stone_bricks",
     "minecraft:mossy_stone_bricks",
     "minecraft:chiseled_stone_bricks",
-    "minecraft:deepslate_bricks"
+    "minecraft:deepslate_bricks",
+    "minecraft:iron_block",
+    "minecraft:obsidian"
   ]
 }

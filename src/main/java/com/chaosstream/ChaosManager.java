@@ -34,6 +34,9 @@ public class ChaosManager {
         this.totalChaos += chaos;
         save();
         ChaosMod.LOGGER.info("Nightly chaos set to: {} (Total accumulated: {})", chaosLevel, totalChaos);
+
+        // Base-Upgrade: XP für erreichte Chaos-Meilensteine
+        com.chaosstream.baseupgrade.BaseUpgradeManager.getInstance().checkAndAwardMilestoneXP(chaosLevel);
     }
 
     /**
@@ -61,12 +64,12 @@ public class ChaosManager {
     }
 
     /**
-     * Calculate spawn multiplier based on chaos level
-     * Returns a value between 1.0 and 3.0 (Gentler scaling)
+     * Spawn-Multiplikator für GUI/Stats-Anzeige.
+     * FIX: Delegiert an WaveScalingCalculator - vorher zeigte die GUI eine andere
+     * Formel (bis 3.0x) als die tatsächliche Wave-Skalierung (max 1.5x).
      */
     public double getSpawnMultiplier() {
-        if (chaosLevel <= 0) return 1.0;
-        return Math.min(3.0, 1.0 + (chaosLevel / 200.0));
+        return WaveScalingCalculator.getWaveMultiplier(chaosLevel);
     }
 
     /**
@@ -106,10 +109,10 @@ public class ChaosManager {
      */
     public void save() {
         try {
-            File file = new File(SAVE_FILE);
+            File file = com.chaosstream.util.DataFiles.world(SAVE_FILE);
             ChaosData data = new ChaosData(chaosLevel, totalChaos);
 
-            try (FileWriter writer = new FileWriter(file)) {
+            try (java.io.Writer writer = com.chaosstream.util.DataFiles.atomicWriter(file)) {
                 GSON.toJson(data, writer);
                 ChaosMod.LOGGER.info("Chaos data saved");
             }
@@ -123,13 +126,13 @@ public class ChaosManager {
      */
     private void load() {
         try {
-            File file = new File(SAVE_FILE);
+            File file = com.chaosstream.util.DataFiles.world(SAVE_FILE);
             if (!file.exists()) {
                 ChaosMod.LOGGER.info("No chaos data file found, starting fresh");
                 return;
             }
 
-            try (FileReader reader = new FileReader(file)) {
+            try (java.io.Reader reader = com.chaosstream.util.DataFiles.reader(file)) {
                 ChaosData data = GSON.fromJson(reader, ChaosData.class);
                 if (data != null) {
                     this.chaosLevel = data.chaosLevel;

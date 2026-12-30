@@ -77,6 +77,20 @@ public class TowerManager {
     }
 
     /**
+     * Sucht einen Turm über seine ID
+     *
+     * @param id Turm-ID
+     * @return Turm oder null
+     */
+    public Tower getTowerById(UUID id) {
+        if (id == null) return null;
+        return towers.stream()
+                .filter(t -> t.getId().equals(id))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
      * Check if there's a tower at position
      */
     public boolean hasTowerAt(BlockPos pos) {
@@ -171,7 +185,7 @@ public class TowerManager {
      */
     public void save() {
         try {
-            File file = new File(SAVE_FILE);
+            File file = com.chaosstream.util.DataFiles.world(SAVE_FILE);
             JsonObject root = new JsonObject();
             JsonArray towerArray = new JsonArray();
 
@@ -181,7 +195,7 @@ public class TowerManager {
 
             root.add("towers", towerArray);
 
-            try (FileWriter writer = new FileWriter(file)) {
+            try (java.io.Writer writer = com.chaosstream.util.DataFiles.atomicWriter(file)) {
                 GSON.toJson(root, writer);
                 ChaosMod.LOGGER.debug("Tower data saved ({} towers)", towers.size());
             }
@@ -195,13 +209,13 @@ public class TowerManager {
      */
     private void load() {
         try {
-            File file = new File(SAVE_FILE);
+            File file = com.chaosstream.util.DataFiles.world(SAVE_FILE);
             if (!file.exists()) {
                 ChaosMod.LOGGER.info("No tower data file found, starting fresh");
                 return;
             }
 
-            try (FileReader reader = new FileReader(file)) {
+            try (java.io.Reader reader = com.chaosstream.util.DataFiles.reader(file)) {
                 JsonObject root = GSON.fromJson(reader, JsonObject.class);
                 if (root != null && root.has("towers")) {
                     JsonArray towerArray = root.getAsJsonArray("towers");

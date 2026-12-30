@@ -21,6 +21,8 @@ import net.minecraft.particle.ParticleTypes;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 
+import com.chaosstream.enemy.WaveTactics;
+
 import java.util.EnumSet;
 
 /**
@@ -54,6 +56,8 @@ public class SapperBreachGoal extends Goal {
     public boolean canStart() {
         if (corePos == null || !creeper.isAlive()) return false;
         if (creeper.getPos().distanceTo(corePos.toCenterPos()) > CORE_MAX_DISTANCE) return false;
+        // Wellen-Regie: erst nach der Sammelphase der Gruppe vorrücken
+        if (!WaveTactics.isReleased(creeper)) return false;
 
         targetWall = findWallBlock();
         if (targetWall != null) return true;
@@ -80,6 +84,14 @@ public class SapperBreachGoal extends Goal {
     }
 
     @Override
+    public void stop() {
+        targetWall = null;
+        targetWallSide = null;
+        updatePathTimer = 0;
+        creeper.setTarget(null);
+    }
+
+    @Override
     public void tick() {
         updatePathTimer--;
         if (updatePathTimer <= 0) {
@@ -95,10 +107,13 @@ public class SapperBreachGoal extends Goal {
                 if (distanceToCore <= FINAL_EXPLOSION_RANGE) {
                     triggerFinalExplosion(creeper.getBlockPos());
                 } else {
+                    // Schwachstelle der Mauer bevorzugen, danach direkt zum Core
+                    BlockPos aim = WaveTactics.getBreachAim(creeper, corePos);
+                    WaveTactics.noteDestination(creeper, aim.toCenterPos());
                     creeper.getNavigation().startMovingTo(
-                        corePos.getX() + 0.5,
-                        corePos.getY(),
-                        corePos.getZ() + 0.5,
+                        aim.getX() + 0.5,
+                        aim.getY(),
+                        aim.getZ() + 0.5,
                         1.0
                     );
                 }
@@ -106,6 +121,7 @@ public class SapperBreachGoal extends Goal {
             }
 
             creeper.setTarget(null);
+            WaveTactics.noteDestination(creeper, Vec3d.ofCenter(targetWall));
             creeper.getNavigation().startMovingTo(
                 targetWall.getX() + 0.5,
                 targetWall.getY(),
@@ -133,7 +149,8 @@ public class SapperBreachGoal extends Goal {
 
     private BlockPos findWallBlock() {
         Vec3d start = new Vec3d(creeper.getX(), creeper.getEyeY(), creeper.getZ());
-        Vec3d end = corePos.toCenterPos();
+        // Raycast auf die schwächste Mauerstelle (Lücke aufweiten), sonst Core
+        Vec3d end = WaveTactics.getBreachAim(creeper, corePos).toCenterPos();
 
         BlockHitResult hit = creeper.getWorld().raycast(new RaycastContext(
             start,
@@ -193,7 +210,7 @@ public class SapperBreachGoal extends Goal {
             pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
             8, 0.5, 0.5, 0.5, 0.1);
 
-        world.playSound(null, pos, SoundEvents.ENTITY_GENERIC_EXPLODE, SoundCategory.HOSTILE, 1.0f, 1.0f);
+        world.playSound(null, pos, SoundEvents.ENTITY_GENERIC_EXPLODE, SoundCategory.HOSTILE, com.chaosstream.util.SoundMix.v(1.0f), 1.0f);
     }
 
     private void breakWallArea(ServerWorld world, BlockPos origin, Direction side) {

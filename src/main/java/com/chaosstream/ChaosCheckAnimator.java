@@ -427,12 +427,12 @@ public class ChaosCheckAnimator {
         BlockPos corePos = getCorePosition();
         if (corePos != null) {
             world.playSound(null, corePos.getX(), corePos.getY(), corePos.getZ(),
-                sound, SoundCategory.HOSTILE, volume, pitch, 0L);
+                sound, SoundCategory.HOSTILE, com.chaosstream.util.SoundMix.v(volume), pitch, 0L);
         } else {
             // Fallback: Spieler-Position
             for (ServerPlayerEntity player : world.getPlayers()) {
                 world.playSound(null, player.getX(), player.getY(), player.getZ(),
-                    sound, SoundCategory.HOSTILE, volume, pitch, 0L);
+                    sound, SoundCategory.HOSTILE, com.chaosstream.util.SoundMix.v(volume), pitch, 0L);
                 break;
             }
         }

@@ -5,7 +5,10 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * Server→Client Packet: Village- und Tower-Daten für GUI
@@ -27,17 +30,33 @@ public class VillageDataPacket {
     public final List<String> nextRevivals; // Namen der nächsten 5 NPCs in der Queue
 
     /**
-     * Tower-Daten für GUI
+     * Tower-Daten für GUI (inkl. MG5-Upgrade-Infos)
      */
     public static class TowerData {
+        public UUID id;
         public BlockPos position;
         public String type;
+        public String displayName;
         public int level;
+        public int maxLevel;
+        /** Kosten für die nächste Stufe (ResourceType-Name -> Menge), leer bei Max-Stufe */
+        public Map<String, Integer> upgradeCost;
+        /** Dorf hat genug Ressourcen für die nächste Stufe */
+        public boolean canAfford;
+        /** Anfragender Spieler darf diesen Turm aufwerten (Besitzer/Operator) */
+        public boolean mayUpgrade;
 
-        public TowerData(BlockPos position, String type, int level) {
+        public TowerData(UUID id, BlockPos position, String type, String displayName, int level, int maxLevel,
+                         Map<String, Integer> upgradeCost, boolean canAfford, boolean mayUpgrade) {
+            this.id = id;
             this.position = position;
             this.type = type;
+            this.displayName = displayName;
             this.level = level;
+            this.maxLevel = maxLevel;
+            this.upgradeCost = upgradeCost;
+            this.canAfford = canAfford;
+            this.mayUpgrade = mayUpgrade;
         }
     }
 
@@ -70,10 +89,22 @@ public class VillageDataPacket {
         int towerCount = buf.readVarInt();
         List<TowerData> towers = new ArrayList<>();
         for (int i = 0; i < towerCount; i++) {
+            UUID id = buf.readUuid();
             BlockPos pos = buf.readBlockPos();
             String type = buf.readString();
+            String displayName = buf.readString();
             int level = buf.readVarInt();
-            towers.add(new TowerData(pos, type, level));
+            int maxLevel = buf.readVarInt();
+            int costCount = buf.readVarInt();
+            Map<String, Integer> cost = new LinkedHashMap<>();
+            for (int c = 0; c < costCount; c++) {
+                String resource = buf.readString();
+                int amount = buf.readVarInt();
+                cost.put(resource, amount);
+            }
+            boolean canAfford = buf.readBoolean();
+            boolean mayUpgrade = buf.readBoolean();
+            towers.add(new TowerData(id, pos, type, displayName, level, maxLevel, cost, canAfford, mayUpgrade));
         }
 
         // Revival Queue
@@ -99,9 +130,19 @@ public class VillageDataPacket {
         // Towers
         buf.writeVarInt(towers.size());
         for (TowerData tower : towers) {
+            buf.writeUuid(tower.id);
             buf.writeBlockPos(tower.position);
             buf.writeString(tower.type);
+            buf.writeString(tower.displayName);
             buf.writeVarInt(tower.level);
+            buf.writeVarInt(tower.maxLevel);
+            buf.writeVarInt(tower.upgradeCost.size());
+            for (Map.Entry<String, Integer> entry : tower.upgradeCost.entrySet()) {
+                buf.writeString(entry.getKey());
+                buf.writeVarInt(entry.getValue());
+            }
+            buf.writeBoolean(tower.canAfford);
+            buf.writeBoolean(tower.mayUpgrade);
         }
 
         // Revival Queue

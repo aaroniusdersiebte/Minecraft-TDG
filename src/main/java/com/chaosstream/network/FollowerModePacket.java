@@ -3,38 +3,57 @@ package com.chaosstream.network;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.util.Identifier;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * Server→Client Packet: Follower-Modus-Status für HUD-Icon
- * Wird gesendet wenn der Modus gewechselt wird oder Follower zugewiesen/entfernt werden
+ * Server→Client Packet: Follower-Modus-Status + Follower-Liste für HUD
  */
 public class FollowerModePacket {
     public static final Identifier ID = new Identifier("chaosstream", "follower_mode");
 
-    public final boolean isAggressive;   // true = AGGRESSIVE, false = DEFENSIVE
-    public final int followerCount;      // Anzahl aktiver Follower
+    public final boolean isAggressive;
+    public final int followerCount;
+    public final List<FollowerInfo> followers;
 
-    /**
-     * Konstruktor
-     */
-    public FollowerModePacket(boolean isAggressive, int followerCount) {
-        this.isAggressive = isAggressive;
-        this.followerCount = followerCount;
+    public static class FollowerInfo {
+        public final String name;
+        public final int currentHp;
+        public final int maxHp;
+
+        public FollowerInfo(String name, int currentHp, int maxHp) {
+            this.name = name;
+            this.currentHp = currentHp;
+            this.maxHp = maxHp;
+        }
     }
 
-    /**
-     * Deserialisierung (Client empfängt)
-     */
+    public FollowerModePacket(boolean isAggressive, List<FollowerInfo> followers) {
+        this.isAggressive = isAggressive;
+        this.followers = followers;
+        this.followerCount = followers.size();
+    }
+
     public static FollowerModePacket read(PacketByteBuf buf) {
         boolean isAggressive = buf.readBoolean();
-        int followerCount = buf.readVarInt();
-        return new FollowerModePacket(isAggressive, followerCount);
+        int count = buf.readVarInt();
+        List<FollowerInfo> followers = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            String name = buf.readString();
+            int currentHp = buf.readVarInt();
+            int maxHp = buf.readVarInt();
+            followers.add(new FollowerInfo(name, currentHp, maxHp));
+        }
+        return new FollowerModePacket(isAggressive, followers);
     }
 
-    /**
-     * Serialisierung (Server sendet)
-     */
     public void write(PacketByteBuf buf) {
         buf.writeBoolean(isAggressive);
-        buf.writeVarInt(followerCount);
+        buf.writeVarInt(followers.size());
+        for (FollowerInfo fi : followers) {
+            buf.writeString(fi.name);
+            buf.writeVarInt(fi.currentHp);
+            buf.writeVarInt(fi.maxHp);
+        }
     }
 }

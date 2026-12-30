@@ -1,23 +1,26 @@
 package com.chaosstream.client.hud;
 
+import com.chaosstream.network.FollowerModePacket;
 import com.chaosstream.network.PlayerStatsPacket;
-import com.chaosstream.player.PlayerStat;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 
+import java.util.List;
+
 /**
- * Kombiniertes Bottom-Left-Panel:
+ * Bottom-Left-Panel:
  *
- *   ┌──────────────────────┐
- *   │ ATK  x2              │  ← Follower-Zeile (nur wenn Follower aktiv)
- *   ├──────────────────────┤
- *   │ LVL 5  ████████████░ │  ← immer sichtbar
- *   └──────────────────────┘
- *
- * Bei Level-Up blinkt die LVL-Zeile als "LEVEL UP! [L]".
+ *   ┌─────────────────────────────┐  ← wächst nach oben mit Followern
+ *   │ Player1  ████████░░░        │  ← Zeile pro Follower
+ *   │ LongNam  ██████░░░░░        │
+ *   ├─────────────────────────────┤
+ *   │ ATK                         │  ← Header (nur wenn Follower)
+ *   ├─────────────────────────────┤
+ *   │ LVL 5  █████████░░          │  ← XP immer sichtbar
+ *   └─────────────────────────────┘  ← feste Untergrenze
  */
 @Environment(EnvType.CLIENT)
 public class PlayerXPOverlay {
@@ -42,29 +45,35 @@ public class PlayerXPOverlay {
     private static final int PAD        = 4;
     private static final int LINE_H     = 10;
     private static final int BAR_H      = 4;
-    // Höhe der LVL-Sektion: Padding + Text + Bar + Padding
+    // XP-Sektion: PAD + Text + 3px gap + Bar + PAD
     private static final int LVL_H      = PAD + LINE_H + 3 + BAR_H + PAD;
-    // Höhe der Follower-Zeile: Padding + Text + Padding
-    private static final int FOL_H      = PAD + LINE_H + PAD;
+    // Header-Zeile (ATK/DEF): PAD + Text + PAD
+    private static final int HEADER_H   = PAD + LINE_H + PAD;
+    // Follower-Zeile: PAD + Text + PAD
+    private static final int ROW_H      = PAD + LINE_H + PAD;
 
-    // Panel-Farben
+    // Farben
     private static final int BG         = 0xCC101010;
     private static final int BORDER     = 0xFF333333;
-    private static final int DIVIDER    = 0xFF2A2A2A;
-
-    // XP-Farben
+    private static final int ATK_BG     = 0x882A0000;
+    private static final int DEF_BG     = 0x8800002A;
+    private static final int ATK_TEXT   = 0xFFFF6666;
+    private static final int DEF_TEXT   = 0xFF6699FF;
     private static final int TEXT_GREEN = 0xFF00FF00;
-    private static final int TEXT_DIM   = 0xFF556655;
     private static final int XP_BG      = 0xFF1A1A1A;
     private static final int XP_FG      = 0xFF33CC33;
     private static final int CYAN       = 0xFF00DDDD;
 
-    // Follower-Farben
-    private static final int ATK_BG     = 0x882A0000;   // dunkelrot, halbtransparent
-    private static final int DEF_BG     = 0x8800002A;   // dunkelblau, halbtransparent
-    private static final int ATK_TEXT   = 0xFFFF6666;
-    private static final int DEF_TEXT   = 0xFF6699FF;
-    private static final int COUNT_COL  = 0xFFCCCCCC;
+    // HP-Bar Farben
+    private static final int HP_BG      = 0xFF1A1A1A;
+    private static final int HP_GREEN   = 0xFF33CC33;
+    private static final int HP_YELLOW  = 0xFFCCCC33;
+    private static final int HP_RED     = 0xFFCC3333;
+
+    // Follower-Namenbreite (max 7 Zeichen + Abstand)
+    private static final int NAME_MAX   = 7;
+    private static final int NAME_W     = 44;
+    private static final int HP_BAR_W   = WIDTH - PAD - NAME_W - PAD - PAD;
 
     public static PlayerXPOverlay getInstance() {
         if (instance == null) instance = new PlayerXPOverlay();
@@ -91,41 +100,65 @@ public class PlayerXPOverlay {
         int screenH = client.getWindow().getScaledHeight();
 
         FollowerModeIndicator fmi = FollowerModeIndicator.getInstance();
-        boolean hasFollowers = fmi.getFollowerCount() > 0;
+        List<FollowerModePacket.FollowerInfo> followers = fmi.getFollowers();
+        boolean hasFollowers = !followers.isEmpty();
+        boolean atk = fmi.isAggressive();
 
-        int totalH = LVL_H + (hasFollowers ? FOL_H + 1 : 0); // +1 für Divider
+        // Panel-Höhe: XP-Sektion immer + ggf. Header + Follower-Zeilen
+        int totalH = LVL_H;
+        if (hasFollowers) {
+            totalH += 1 + HEADER_H + 1 + followers.size() * ROW_H;
+        }
+
         int boxX = MARGIN_X;
         int boxY = screenH - MARGIN_BOT - totalH;
 
-        // ─── Hintergrund + Außenrand ───
+        // Hintergrund + Rand
         context.fill(boxX, boxY, boxX + WIDTH, boxY + totalH, BG);
         border(context, boxX, boxY, WIDTH, totalH);
 
         int curY = boxY;
 
-        // ─── Follower-Zeile ───
+        // ─── Follower-Zeilen (oben) ───
         if (hasFollowers) {
-            boolean atk = fmi.isAggressive();
-            int fBg   = atk ? ATK_BG : DEF_BG;
-            int fText = atk ? ATK_TEXT : DEF_TEXT;
+            for (FollowerModePacket.FollowerInfo fi : followers) {
+                int textY = curY + PAD;
 
-            // gefärbter Hintergrund für Follower-Row (innen, kein Rand überschreiben)
-            context.fill(boxX + 1, curY + 1, boxX + WIDTH - 1, curY + FOL_H - 1, fBg);
+                String name = fi.name.length() > NAME_MAX
+                    ? fi.name.substring(0, NAME_MAX)
+                    : fi.name;
+                context.drawText(tr, name, boxX + PAD, textY, 0xFFCCCCCC, false);
 
-            String modeLabel = atk ? "ATK" : "DEF";
-            String countLabel = " x" + fmi.getFollowerCount();
-            int textY = curY + PAD;
+                int barX = boxX + PAD + NAME_W;
+                int barY = textY + (LINE_H - BAR_H) / 2;
+                float pct = fi.maxHp > 0 ? (float) fi.currentHp / fi.maxHp : 0f;
+                pct = Math.max(0f, Math.min(1f, pct));
+                int fillW = (int)(HP_BAR_W * pct);
+                int hpColor = pct > 0.5f ? HP_GREEN : pct > 0.25f ? HP_YELLOW : HP_RED;
 
-            context.drawText(tr, modeLabel, boxX + PAD, textY, fText, true);
-            context.drawText(tr, countLabel, boxX + PAD + tr.getWidth(modeLabel), textY, COUNT_COL, false);
+                context.fill(barX, barY, barX + HP_BAR_W, barY + BAR_H, HP_BG);
+                if (fillW > 0) context.fill(barX, barY, barX + fillW, barY + BAR_H, hpColor);
 
-            curY += FOL_H;
+                curY += ROW_H;
+            }
+
             // Trennlinie
             context.fill(boxX + 1, curY, boxX + WIDTH - 1, curY + 1, BORDER);
-            curY += 1;
+            curY++;
+
+            // ─── ATK/DEF Header ───
+            int fBg   = atk ? ATK_BG  : DEF_BG;
+            int fText = atk ? ATK_TEXT : DEF_TEXT;
+            context.fill(boxX + 1, curY + 1, boxX + WIDTH - 1, curY + HEADER_H - 1, fBg);
+            context.drawText(tr, atk ? "ATK" : "DEF", boxX + PAD, curY + PAD, fText, true);
+            curY += HEADER_H;
+
+            // Trennlinie
+            context.fill(boxX + 1, curY, boxX + WIDTH - 1, curY + 1, BORDER);
+            curY++;
         }
 
-        // ─── LVL + XP-Leiste ───
+        // ─── XP / LVL-Sektion (immer sichtbar) ───
         int lvlTextY = curY + PAD;
 
         if (hasPendingLevelUp) {
@@ -143,7 +176,6 @@ public class PlayerXPOverlay {
             context.drawText(tr, "LVL " + level, boxX + PAD, lvlTextY, TEXT_GREEN, false);
         }
 
-        // XP-Leiste
         int barY = lvlTextY + LINE_H + 2;
         int barX = boxX + PAD;
         int barW = WIDTH - PAD * 2;

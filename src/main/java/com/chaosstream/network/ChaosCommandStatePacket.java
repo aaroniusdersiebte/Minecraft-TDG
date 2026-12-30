@@ -20,10 +20,17 @@ public class ChaosCommandStatePacket {
     public final String wavePhase;
     public final int waveNumber;
     public final int speedLevel;
+    // MO2/MO4/MO5 Show-Einstellungen
+    public final int soundVolumePercent;
+    public final boolean ambientPortalSound;
+    public final String particleQuality;
+    public final boolean tickerActionbar;
 
     public ChaosCommandStatePacket(boolean wavesEnabled, boolean speedModeEnabled, double speedBaseline,
                                     boolean autoDropEnabled, boolean scoreboardEnabled, boolean paused,
-                                    int chaosLevel, String wavePhase, int waveNumber, int speedLevel) {
+                                    int chaosLevel, String wavePhase, int waveNumber, int speedLevel,
+                                    int soundVolumePercent, boolean ambientPortalSound, String particleQuality,
+                                    boolean tickerActionbar) {
         this.wavesEnabled = wavesEnabled;
         this.speedModeEnabled = speedModeEnabled;
         this.speedBaseline = speedBaseline;
@@ -34,6 +41,10 @@ public class ChaosCommandStatePacket {
         this.wavePhase = wavePhase != null ? wavePhase : "INACTIVE";
         this.waveNumber = waveNumber;
         this.speedLevel = speedLevel;
+        this.soundVolumePercent = soundVolumePercent;
+        this.ambientPortalSound = ambientPortalSound;
+        this.particleQuality = particleQuality != null ? particleQuality : "high";
+        this.tickerActionbar = tickerActionbar;
     }
 
     public void write(PacketByteBuf buf) {
@@ -47,6 +58,10 @@ public class ChaosCommandStatePacket {
         buf.writeString(wavePhase);
         buf.writeVarInt(waveNumber);
         buf.writeVarInt(speedLevel);
+        buf.writeVarInt(soundVolumePercent);
+        buf.writeBoolean(ambientPortalSound);
+        buf.writeString(particleQuality);
+        buf.writeBoolean(tickerActionbar);
     }
 
     public static ChaosCommandStatePacket read(PacketByteBuf buf) {
@@ -60,7 +75,12 @@ public class ChaosCommandStatePacket {
         String wavePhase = buf.readString();
         int waveNumber = buf.readVarInt();
         int speedLevel = buf.readVarInt();
+        int soundVolumePercent = buf.readVarInt();
+        boolean ambientPortalSound = buf.readBoolean();
+        String particleQuality = buf.readString();
+        boolean tickerActionbar = buf.readBoolean();
         return new ChaosCommandStatePacket(wavesEnabled, speedModeEnabled, speedBaseline, autoDropEnabled,
-            scoreboardEnabled, paused, chaosLevel, wavePhase, waveNumber, speedLevel);
+            scoreboardEnabled, paused, chaosLevel, wavePhase, waveNumber, speedLevel,
+            soundVolumePercent, ambientPortalSound, particleQuality, tickerActionbar);
     }
 }
