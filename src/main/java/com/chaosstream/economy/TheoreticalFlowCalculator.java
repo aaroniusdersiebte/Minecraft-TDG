@@ -134,41 +134,45 @@ public class TheoreticalFlowCalculator {
 
         // Koch: max 5 Cooked Food pro Zyklus pro Koch
         // Rate = min(verfügbare Raw Food / 2, 5 × Anzahl Köche) × 0.5
-        double maxCookedPerCycle = cookCount * 5;
+        double maxCookedPerCycle = cookCount * recipe("cooked_food", "max_batches") * recipe("cooked_food", "output");
         double rawFoodRate = rates.get(ResourceType.RAW_FOOD);
-        double cookedRate = Math.min(rawFoodRate / 2, maxCookedPerCycle * PRODUCTIONS_PER_MINUTE);
+        double cookedRate = Math.min(rawFoodRate / recipe("cooked_food", "input") * recipe("cooked_food", "output"), maxCookedPerCycle * PRODUCTIONS_PER_MINUTE);
         rates.put(ResourceType.COOKED_FOOD, Math.max(0, cookedRate));
 
         // Schmied: 5 Iron → 1 Armor, 5 Wood → 5 Ammo
         if (blacksmithCount > 0) {
             double ironRate = rates.get(ResourceType.IRON);
-            double armorRate = (ironRate / 5) * PRODUCTIONS_PER_MINUTE;
+            double armorRate = (ironRate / recipe("armor", "input")) * recipe("armor", "output") * PRODUCTIONS_PER_MINUTE;
             rates.put(ResourceType.ARMOR, Math.max(0, armorRate));
 
             double woodRate = rates.get(ResourceType.WOOD);
-            double ammoRate = (woodRate / 5) * 5 * PRODUCTIONS_PER_MINUTE; // 5 Wood → 5 Ammo
+            double ammoRate = (woodRate / recipe("ammo", "input")) * recipe("ammo", "output") * PRODUCTIONS_PER_MINUTE;
             rates.put(ResourceType.AMMO, Math.max(0, ammoRate));
         }
 
         // Blaster: 5 Stone → 2 Cement, 2 Gold → 1 Repair Kit
         if (blasterCount > 0) {
             double stoneRate = rates.get(ResourceType.STONE);
-            double cementRate = (stoneRate / 5) * 2 * PRODUCTIONS_PER_MINUTE;
+            double cementRate = (stoneRate / recipe("cement", "input")) * recipe("cement", "output") * PRODUCTIONS_PER_MINUTE;
             rates.put(ResourceType.CEMENT, Math.max(0, cementRate));
 
             double goldRate = rates.get(ResourceType.GOLD);
-            double repairRate = (goldRate / 2) * PRODUCTIONS_PER_MINUTE;
+            double repairRate = (goldRate / recipe("repair_kit", "input")) * recipe("repair_kit", "output") * PRODUCTIONS_PER_MINUTE;
             rates.put(ResourceType.REPAIR_KIT, Math.max(0, repairRate));
         }
 
         // Alchemist: 5 Mushroom → 1 Damage Potion
         if (alchemistCount > 0) {
             double mushroomRate = rates.get(ResourceType.MUSHROOM);
-            double potionRate = (mushroomRate / 5) * PRODUCTIONS_PER_MINUTE;
+            double potionRate = (mushroomRate / recipe("damage_potion", "input")) * recipe("damage_potion", "output") * PRODUCTIONS_PER_MINUTE;
             rates.put(ResourceType.DAMAGE_POTION, Math.max(0, potionRate));
         }
 
         return rates;
+    }
+
+    private static int recipe(String name, String key) {
+        return com.chaosstream.config.BalanceConfig.get().getInt("recipes." + name + "." + key);
     }
 
     /**
@@ -195,7 +199,8 @@ public class TheoreticalFlowCalculator {
         // Verarbeitungs-Verbrauch (Rohstoffe werden konsumiert)
         // Koch: 2 Raw Food → 1 Cooked (max 5 pro Zyklus × Anzahl)
         if (cookCount > 0) {
-            double rawFoodConsumption = cookCount * 5 * 2 * PRODUCTIONS_PER_MINUTE; // max 10 Raw Food/min
+            double rawFoodConsumption = cookCount * recipe("cooked_food", "max_batches")
+                * recipe("cooked_food", "input") * PRODUCTIONS_PER_MINUTE;
             rates.put(ResourceType.RAW_FOOD, rawFoodConsumption);
         }
 

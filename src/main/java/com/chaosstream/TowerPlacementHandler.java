@@ -111,6 +111,13 @@ public class TowerPlacementHandler {
             return "Village core not set! Use /chaos setvillage first.";
         }
 
+        // Check tower-slot limit (Base-Upgrade-System) - geteilter Pool mit Wachtürmen
+        int maxTowers = com.chaosstream.baseupgrade.BaseUpgradeManager.getInstance().getMaxTowerSlots();
+        int placedTotal = towerManager.getTowerCount() + ChaosMod.getWatchtowerManager().getCount();
+        if (placedTotal >= maxTowers) {
+            return "Tower-Limit erreicht! (" + placedTotal + "/" + maxTowers + ") Base-Level erhöhen für mehr Slots.";
+        }
+
         BlockPos corePos = villageManager.getVillageCorePos();
 
         // Check distance from core
@@ -146,7 +153,8 @@ public class TowerPlacementHandler {
         ItemStack[] costs = type.getCosts();
 
         for (ItemStack cost : costs) {
-            if (!inventory.contains(cost)) {
+            // contains() prüft nur das Vorhandensein, nicht die Menge
+            if (inventory.count(cost.getItem()) < cost.getCount()) {
                 return false;
             }
         }
@@ -199,6 +207,22 @@ public class TowerPlacementHandler {
                 world.setBlockState(pos.up(2), Blocks.MAGMA_BLOCK.getDefaultState());
                 world.setBlockState(pos.up(3), Blocks.SEA_LANTERN.getDefaultState());
                 break;
+
+            case HEALER:
+                // Healing tower: Golden shrine with glowing top
+                world.setBlockState(pos, Blocks.GOLD_BLOCK.getDefaultState());
+                world.setBlockState(pos.up(), Blocks.QUARTZ_PILLAR.getDefaultState());
+                world.setBlockState(pos.up(2), Blocks.GLOWSTONE.getDefaultState());
+                world.setBlockState(pos.up(3), Blocks.END_ROD.getDefaultState());
+                break;
+
+            case ARMORER:
+                // Armor tower: Reinforced iron bastion
+                world.setBlockState(pos, Blocks.IRON_BLOCK.getDefaultState());
+                world.setBlockState(pos.up(), Blocks.ANVIL.getDefaultState());
+                world.setBlockState(pos.up(2), Blocks.IRON_BARS.getDefaultState());
+                world.setBlockState(pos.up(3), Blocks.SEA_LANTERN.getDefaultState());
+                break;
         }
     }
 
@@ -245,7 +269,7 @@ public class TowerPlacementHandler {
                 pos,
                 SoundEvents.BLOCK_ENCHANTMENT_TABLE_USE,
                 SoundCategory.BLOCKS,
-                1.0f,
+                com.chaosstream.util.SoundMix.v(1.0f),
                 1.2f
         );
 
@@ -254,7 +278,7 @@ public class TowerPlacementHandler {
                 pos,
                 SoundEvents.BLOCK_BEACON_ACTIVATE,
                 SoundCategory.BLOCKS,
-                0.5f,
+                com.chaosstream.util.SoundMix.v(0.5f),
                 1.5f
         );
     }

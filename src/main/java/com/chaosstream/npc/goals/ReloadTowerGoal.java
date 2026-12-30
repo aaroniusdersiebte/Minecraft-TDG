@@ -1,5 +1,6 @@
 package com.chaosstream.npc.goals;
 
+import com.chaosstream.config.BalanceConfig;
 import com.chaosstream.ChaosMod;
 import com.chaosstream.Tower;
 import com.chaosstream.TowerManager;
@@ -39,7 +40,6 @@ public class ReloadTowerGoal extends Goal {
     // Konfiguration
     private static final double RELOAD_RANGE = 3.0;      // Muss innerhalb 3 Blöcke sein
     private static final int RELOAD_COOLDOWN = 20;       // 1 Sekunde zwischen Reloads (schneller!)
-    private static final int AMMO_PER_RELOAD = 5;        // 5 Munition pro Reload-Aktion
     private static final int XP_PER_RELOAD = 15;         // XP vergeben
 
     // State
@@ -71,9 +71,9 @@ public class ReloadTowerGoal extends Goal {
         // Haben wir Munition zum Nachladen?
         ResourceManager resourceManager = ResourceManager.getInstance();
         int ammoCount = resourceManager.getResourceCount(ResourceType.AMMO);
-        if (ammoCount < AMMO_PER_RELOAD) {
+        if (ammoCount < ammoPerReload()) {
             LOGGER.debug("[ReloadGoal] {} - Keine Munition verfügbar ({}/{})",
-                    getWorkerName(), ammoCount, AMMO_PER_RELOAD);
+                    getWorkerName(), ammoCount, ammoPerReload());
             return false;
         }
 
@@ -119,7 +119,7 @@ public class ReloadTowerGoal extends Goal {
         // NICHT needsReload() verwenden - das stoppt bei 40%!
         boolean towerNotFull = targetTower.getCurrentAmmo() < targetTower.getMaxAmmo();
         boolean hasAmmo = ResourceManager.getInstance()
-                .getResourceCount(ResourceType.AMMO) >= AMMO_PER_RELOAD;
+                .getResourceCount(ResourceType.AMMO) >= ammoPerReload();
 
         if (!towerNotFull) {
             LOGGER.info("[ReloadGoal] {} - Turm ist VOLL ({}/{}), stoppe Nachladen",
@@ -204,17 +204,17 @@ public class ReloadTowerGoal extends Goal {
         ResourceManager resourceManager = ResourceManager.getInstance();
 
         // Munition konsumieren
-        if (!resourceManager.consumeResource(ResourceType.AMMO, AMMO_PER_RELOAD)) {
+        if (!resourceManager.consumeResource(ResourceType.AMMO, ammoPerReload())) {
             LOGGER.warn("[ReloadGoal] Munitions-Verbrauch fehlgeschlagen - Nachladen abgebrochen");
             stop();
             return;
         }
 
         // Tracking für Resource-Flow Overlay
-        ResourceFlowTracker.getInstance().recordConsumption(ResourceType.AMMO, AMMO_PER_RELOAD, "TOWER_RELOAD");
+        ResourceFlowTracker.getInstance().recordConsumption(ResourceType.AMMO, ammoPerReload(), "TOWER_RELOAD");
 
         // Munition zum Turm hinzufügen
-        int ammoAdded = targetTower.reload(AMMO_PER_RELOAD);
+        int ammoAdded = targetTower.reload(ammoPerReload());
 
         LOGGER.info("[ReloadGoal] Schmied {} hat Turm bei {} nachgeladen (+{} Mun, jetzt {}/{})",
                 getWorkerName(), targetTower.getPosition(),
@@ -245,7 +245,7 @@ public class ReloadTowerGoal extends Goal {
                     null, towerPos,
                     SoundEvents.BLOCK_ANVIL_USE,
                     SoundCategory.BLOCKS,
-                    0.6f, 1.2f
+                    com.chaosstream.util.SoundMix.v(0.6f), 1.2f
             );
         }
 
@@ -273,5 +273,10 @@ public class ReloadTowerGoal extends Goal {
         return worker.getCustomName() != null
                 ? worker.getCustomName().getString()
                 : "Unbekannt";
+    }
+
+    /** MP8: Munition pro Reload-Aktion (chaos-balance.json) */
+    private static int ammoPerReload() {
+        return BalanceConfig.get().getInt("costs.tower_reload_ammo");
     }
 }

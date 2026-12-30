@@ -1,54 +1,33 @@
 package com.chaosstream;
 
-import net.minecraft.item.Items;
+import com.chaosstream.config.BalanceConfig;
+import com.chaosstream.config.BalanceRegistry;
 import net.minecraft.item.ItemStack;
 
+// MP8: Zahlen und Kosten kommen aus chaos-balance.json ("towers.<id>")
 public enum TowerType {
-    ARCHER(
-        "archer",
-        "Archer Tower",
-        22.0,           // Range in blocks
-        40,             // Attack cooldown in ticks (2 seconds)
-        4.0f,           // Damage
-        false,          // No AoE
-        0.0,            // AoE radius (unused)
-        1,              // Ammo per shot
-        new ItemStack(Items.IRON_INGOT, 10)  // Cost: 10 Iron
-    ),
-    CANNON(
-        "cannon",
-        "Cannon Tower",
-        18.0,           // Range in blocks (shorter than archer!)
-        100,            // Attack cooldown in ticks (5 seconds)
-        8.0f,           // Damage
-        true,           // Has AoE
-        3.0,            // AoE radius in blocks
-        5,              // Ammo per shot
-        new ItemStack(Items.GOLD_INGOT, 5),  // Cost: 5 Gold + 20 Iron
-        new ItemStack(Items.IRON_INGOT, 20)
-    );
+    ARCHER("archer", "Archer Tower", false, TowerCategory.ATTACK, 0),
+    CANNON("cannon", "Cannon Tower", true, TowerCategory.ATTACK, 0),
+    HEALER("healer", "Healing Tower", false, TowerCategory.SUPPORT, 0),
+    /** Effekt-Verstärker 0 = Resistance I */
+    ARMORER("armor", "Armor Tower", false, TowerCategory.SUPPORT, 0);
 
     private final String id;
     private final String displayName;
-    private final double range;
-    private final int attackCooldown;
-    private final float damage;
     private final boolean hasAoE;
-    private final double aoeRadius;
-    private final int ammoPerShot;
-    private final ItemStack[] costs;
+    private final TowerCategory category;
+    private final int effectAmplifier;
 
-    TowerType(String id, String displayName, double range, int attackCooldown,
-              float damage, boolean hasAoE, double aoeRadius, int ammoPerShot, ItemStack... costs) {
+    TowerType(String id, String displayName, boolean hasAoE, TowerCategory category, int effectAmplifier) {
         this.id = id;
         this.displayName = displayName;
-        this.range = range;
-        this.attackCooldown = attackCooldown;
-        this.damage = damage;
         this.hasAoE = hasAoE;
-        this.aoeRadius = aoeRadius;
-        this.ammoPerShot = ammoPerShot;
-        this.costs = costs;
+        this.category = category;
+        this.effectAmplifier = effectAmplifier;
+    }
+
+    private String path(String key) {
+        return "towers." + id + "." + key;
     }
 
     public String getId() {
@@ -60,15 +39,15 @@ public enum TowerType {
     }
 
     public double getRange() {
-        return range;
+        return BalanceConfig.get().getDouble(path("range"));
     }
 
     public int getAttackCooldown() {
-        return attackCooldown;
+        return BalanceConfig.get().getInt(path("cooldown_ticks"));
     }
 
     public float getDamage() {
-        return damage;
+        return (float) BalanceConfig.get().getDouble(path("damage"));
     }
 
     public boolean hasAoE() {
@@ -76,15 +55,23 @@ public enum TowerType {
     }
 
     public double getAoeRadius() {
-        return aoeRadius;
+        return BalanceConfig.get().getDouble(path("aoe_radius"));
     }
 
     public int getAmmoPerShot() {
-        return ammoPerShot;
+        return BalanceConfig.get().getInt(path("ammo_per_shot"));
     }
 
     public ItemStack[] getCosts() {
-        return costs;
+        return BalanceRegistry.itemCost(BalanceConfig.get(), path("cost"));
+    }
+
+    public TowerCategory getCategory() {
+        return category;
+    }
+
+    public int getEffectAmplifier() {
+        return effectAmplifier;
     }
 
     public static TowerType fromString(String id) {

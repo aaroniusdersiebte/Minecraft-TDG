@@ -1,5 +1,7 @@
 package com.chaosstream;
 
+import com.chaosstream.config.BalanceConfig;
+import com.chaosstream.config.BalanceRegistry;
 import com.chaosstream.network.NetworkHandler;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
@@ -37,6 +39,8 @@ public class CommandHandler {
             .then(CommandManager.literal("set")
                 .then(CommandManager.argument("amount", IntegerArgumentType.integer(0, 1000))
                     .executes(CommandHandler::setChaos)))
+            .then(CommandManager.literal("reload")
+                .executes(CommandHandler::reloadBalance))
             .then(CommandManager.literal("reset")
                 .executes(CommandHandler::resetChaos))
             .then(CommandManager.literal("level")
@@ -162,6 +166,27 @@ public class CommandHandler {
                     })
                     .executes(CommandHandler::testSpawn)))
         );
+    }
+
+    /** MP8: /chaos reload – chaos-balance.json (und chaos-safety.json) neu einlesen */
+    private static int reloadBalance(CommandContext<ServerCommandSource> context) {
+        ServerCommandSource source = context.getSource();
+        BalanceConfig.LoadResult result = BalanceConfig.reload();
+        com.chaosstream.safety.StreamSafetyConfig.reload();
+
+        java.util.List<String> warnings = new java.util.ArrayList<>(result.warnings());
+        if (result.ok()) {
+            warnings.addAll(BalanceRegistry.validate(BalanceConfig.get()));
+        }
+        warnings.forEach(warning -> source.sendFeedback(() -> Text.literal("§e[Chaos] " + warning), false));
+
+        if (!result.ok()) {
+            source.sendError(Text.literal("[Chaos] Balancing NICHT neu geladen - alte Werte bleiben aktiv."));
+            return 0;
+        }
+        source.sendFeedback(() -> Text.literal("§a[Chaos] Balancing neu geladen. §7Kosten/Türme sofort, "
+            + "Wellen/Themen ab der nächsten Nacht, Klassen-HP ab dem nächsten Spawn."), false);
+        return 1;
     }
 
     private static int addChaos(CommandContext<ServerCommandSource> context) {

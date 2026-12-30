@@ -1,6 +1,8 @@
 package com.chaosstream;
 
 import com.chaosstream.boss.BossFightManager;
+import com.chaosstream.config.BalanceConfig;
+import com.chaosstream.config.BalanceRegistry;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LightningEntity;
 import net.minecraft.entity.boss.BossBar;
@@ -21,10 +23,9 @@ import java.util.*;
 public class WaveManager {
     private static final Random RANDOM = new Random();
 
-    // Wave configuration
-    private static final int SPAWN_LOCATIONS_COUNT = 3;
-    private static final int MIN_SPAWN_DISTANCE = 40;
-    private static final int MAX_SPAWN_DISTANCE = 60;
+    // MP8: Wellen-Zahlen aus chaos-balance.json, für die Dauer einer Nacht festgehalten
+    // (/chaos reload während der Wellen wirkt erst ab der nächsten Nacht)
+    private BalanceConfig balance = BalanceConfig.get();
 
     // Sicherheitsnetz-Timeout für die gesamte Wave-5-Boss-Phase (Auswahl-Animation + Kampf).
     // BossFightManager hat einen eigenen, kürzeren internen Kampf-Timeout - dies ist nur die
@@ -47,23 +48,6 @@ public class WaveManager {
         FINISHED
     }
 
-    // Mob difficulty tiers
-    private static final EntityType<?>[] TIER_1_MOBS = {
-        EntityType.ZOMBIE, EntityType.SPIDER, EntityType.CAVE_SPIDER
-    };
-
-    private static final EntityType<?>[] TIER_2_MOBS = {
-        EntityType.SKELETON, EntityType.CREEPER, EntityType.ZOMBIE
-    };
-
-    private static final EntityType<?>[] TIER_3_MOBS = {
-        EntityType.WITCH, EntityType.ENDERMAN, EntityType.CREEPER, EntityType.SKELETON
-    };
-
-    private static final EntityType<?>[] TIER_4_MOBS = {
-        EntityType.WITHER_SKELETON, EntityType.BLAZE, EntityType.WITCH, EntityType.ENDERMAN
-    };
-
     // Current wave state
     private WavePhase currentPhase = WavePhase.INACTIVE;
     private long phaseStartTick = 0;
@@ -74,31 +58,16 @@ public class WaveManager {
 
     // Reinforcement system (nerfed: 90s interval, 1-2 mobs)
     private long lastReinforcementTick = 0;
-    private static final int REINFORCEMENT_INTERVAL = 1800; // 90 seconds (was 45s)
-    private static final int REINFORCEMENT_MIN = 1;  // was 2
-    private static final int REINFORCEMENT_MAX = 2;  // was 4
-
 
     // Letzter bekannter World-Tick (für tick-basierte Cooldown-Anzeige in getCooldownSeconds)
     private long lastWorldTick = 0;
 
     // Creeper limit
     private int creepersSpawnedTonight = 0;
-    private static final int MAX_CREEPERS_PER_NIGHT = 6;
 
     // Wave-Mob-Tracking: ermöglicht Cleanup bei Reset/Tagesanbruch + globales Mob-Cap
     // (vorher blieben Wave-Mobs nach resetWaves() unbegrenzt in der Welt)
     private final Set<UUID> trackedWaveMobs = new HashSet<>();
-    private static final int MAX_WAVE_MOBS = 60;
-
-    // Mob arrays without creepers (for controlled spawning)
-    private static final EntityType<?>[] TIER_2_MOBS_NO_CREEPER = {
-        EntityType.SKELETON, EntityType.ZOMBIE
-    };
-
-    private static final EntityType<?>[] TIER_3_MOBS_NO_CREEPER = {
-        EntityType.WITCH, EntityType.ENDERMAN, EntityType.SKELETON
-    };
 
     public void onServerTick(MinecraftServer server, ChaosManager chaosManager) {
         // MG4: Game-Over-Show + Peak-Chaos-Tracking (vor Pause/Waves-Check, damit die Show durchläuft)
@@ -177,7 +146,7 @@ public class WaveManager {
         switch (currentPhase) {
             case WARNING:
                 updateWarningPhase(world, players, ticksSincePhaseStart);
-                if (ticksSincePhaseStart >= 600) { // 30 seconds
+                if (ticksSincePhaseStart >= warningTicks()) {
                     startWave(world, players, 1, chaosLevel);
                     currentPhase = WavePhase.WAVE_1;
                     phaseStartTick = currentTick;
@@ -192,8 +161,8 @@ public class WaveManager {
                 break;
 
             case COOLDOWN_1:
-                updateBossBar(players, "Next wave in...", ticksSincePhaseStart, 1800);
-                if (ticksSincePhaseStart >= 1800) { // 90 seconds
+                updateBossBar(players, "Next wave in...", ticksSincePhaseStart, cooldownTicks());
+                if (ticksSincePhaseStart >= cooldownTicks()) {
                     startWave(world, players, 2, chaosLevel);
                     currentPhase = WavePhase.WAVE_2;
                     phaseStartTick = currentTick;
@@ -208,8 +177,8 @@ public class WaveManager {
                 break;
 
             case COOLDOWN_2:
-                updateBossBar(players, "Next wave in...", ticksSincePhaseStart, 1800);
-                if (ticksSincePhaseStart >= 1800) {
+                updateBossBar(players, "Next wave in...", ticksSincePhaseStart, cooldownTicks());
+                if (ticksSincePhaseStart >= cooldownTicks()) {
                     startWave(world, players, 3, chaosLevel);
                     currentPhase = WavePhase.WAVE_3;
                     phaseStartTick = currentTick;
@@ -218,7 +187,7 @@ public class WaveManager {
 
             case WAVE_3:
                 if (ticksSincePhaseStart >= 100) {
-                    if (chaosLevel >= 100) {
+                    if (chaosLevel >= balance.getInt("waves.elite_wave_chaos")) {
                         currentPhase = WavePhase.COOLDOWN_3;
                     } else {
                         currentPhase = WavePhase.FINISHED;
@@ -231,8 +200,8 @@ public class WaveManager {
                 break;
 
             case COOLDOWN_3:
-                updateBossBar(players, "Elite wave incoming...", ticksSincePhaseStart, 1800);
-                if (ticksSincePhaseStart >= 1800) {
+                updateBossBar(players, "Elite wave incoming...", ticksSincePhaseStart, cooldownTicks());
+                if (ticksSincePhaseStart >= cooldownTicks()) {
                     startWave(world, players, 4, chaosLevel);
                     currentPhase = WavePhase.WAVE_4;
                     phaseStartTick = currentTick;
@@ -241,7 +210,7 @@ public class WaveManager {
 
             case WAVE_4:
                 if (ticksSincePhaseStart >= 100) {
-                    if (chaosLevel >= 200) {
+                    if (chaosLevel >= balance.getInt("waves.boss_wave_chaos")) {
                         currentPhase = WavePhase.COOLDOWN_4;
                     } else {
                         currentPhase = WavePhase.FINISHED;
@@ -254,8 +223,8 @@ public class WaveManager {
                 break;
 
             case COOLDOWN_4:
-                updateBossBar(players, "BOSS WAVE INCOMING!", ticksSincePhaseStart, 1800);
-                if (ticksSincePhaseStart >= 1800) {
+                updateBossBar(players, "BOSS WAVE INCOMING!", ticksSincePhaseStart, cooldownTicks());
+                if (ticksSincePhaseStart >= cooldownTicks()) {
                     startWave(world, players, 5, chaosLevel);
                     currentPhase = WavePhase.WAVE_5;
                     phaseStartTick = currentTick;
@@ -285,6 +254,7 @@ public class WaveManager {
     }
 
     private void startWaveNight(ServerWorld world, List<ServerPlayerEntity> players) {
+        balance = BalanceConfig.get();
         spawnLocations.clear();
         creepersSpawnedTonight = 0;
         lastReinforcementTick = world.getTime();
@@ -316,8 +286,10 @@ public class WaveManager {
 
         // Create spawn locations around village core (not per player)
         // 2 von 3 Locations werden auf den schwächsten Sektor gebiast, 1 bleibt frei verteilt (Varianz)
-        for (int i = 0; i < SPAWN_LOCATIONS_COUNT; i++) {
-            BlockPos spawnPos = (i < SPAWN_LOCATIONS_COUNT - 1)
+        int locationCount = balance.getInt("waves.spawn_locations");
+        for (int i = 0; i < locationCount; i++) {
+            // Bei nur einer Spawnstelle geht diese auf den schwächsten Sektor
+            BlockPos spawnPos = (i == 0 || i < locationCount - 1)
                 ? findRandomSpawnLocation(world, villageCorePos, weakest.angleMinRad(), weakest.angleMaxRad())
                 : findRandomSpawnLocation(world, villageCorePos);
             // Use first player's UUID as owner (tower defense is cooperative)
@@ -332,7 +304,7 @@ public class WaveManager {
         for (ServerPlayerEntity player : players) {
             player.sendMessage(Text.literal("§c§l⚠ MONSTER WAVE APPROACHING! ⚠"), false);
             player.sendMessage(Text.literal("§e§lDefend the village core at " + villageCorePos.toShortString() + "!"), false);
-            player.sendMessage(Text.literal("§e" + SPAWN_LOCATIONS_COUNT + " spawn points marked around the village!"), false);
+            player.sendMessage(Text.literal("§e" + locationCount + " spawn points marked around the village!"), false);
             player.sendMessage(Text.literal("§c§l⚡ Hauptangriff aus " + weakest.directionName() + "! §7(schwächste Verteidigung)"), false);
         }
 
@@ -342,8 +314,7 @@ public class WaveManager {
 
     private void updateWarningPhase(ServerWorld world, List<ServerPlayerEntity> players, long ticks) {
         // Update boss bar
-        float progress = 1.0f - (ticks / 600.0f);
-        updateBossBar(players, "§c⚠ Wave 1 approaching...", ticks, 600);
+        updateBossBar(players, "§c⚠ Wave 1 approaching...", ticks, warningTicks());
     }
 
     private void startWave(ServerWorld world, List<ServerPlayerEntity> players, int waveNumber, int chaosLevel) {
@@ -353,6 +324,9 @@ public class WaveManager {
         for (ServerPlayerEntity player : players) {
             player.sendMessage(Text.literal(waveColor + "§l⚔ " + waveName + " WAVE SPAWNING! ⚔"), false);
         }
+
+        com.chaosstream.overlay.EventTicker.add("wave", "🌊",
+            waveNumber == 5 ? "Welle 5/5 - Boss-Welle!" : "Welle " + waveNumber + "/5 rollt an");
 
         // Wave 5: Boss-Glücksrad + Einzel-Boss-Kampf statt Mob-Schwarm
         if (waveNumber == 5) {
@@ -364,7 +338,7 @@ public class WaveManager {
         int mobTier = calculateMobTier(waveNumber, chaosLevel);
 
         // Spawn mobs at each location
-        int mobsPerLocation = WaveScalingCalculator.getMobCount(waveNumber, chaosLevel);
+        int mobsPerLocation = WaveScalingCalculator.getMobCount(balance, waveNumber, chaosLevel);
         EntityType<?>[] mobTypes = getMobTypesNoCreeper(waveNumber);
 
         for (SpawnLocation loc : spawnLocations) {
@@ -388,28 +362,37 @@ public class WaveManager {
      */
     private void maybeSpawnSpecialRoles(ServerWorld world, int waveNumber, int mobTier) {
         if (spawnLocations.isEmpty()) return;
-        if (countLivingWaveMobs(world) >= MAX_WAVE_MOBS) return;
+        if (countLivingWaveMobs(world) >= balance.getInt("waves.max_wave_mobs")) return;
 
         // Wave-Direktor: Zusammensetzung an aktuelle Verteidigungslage anpassen
         // (beschädigte Wand → mehr Brutes, viele Verteidiger → mehr Kommandanten)
         WaveDirector.CompositionBias bias = WaveDirector.assessComposition(world);
 
-        if (waveNumber >= 3 && RANDOM.nextFloat() < 0.25f * bias.commanderMultiplier()) {
+        if (waveNumber >= 3 && RANDOM.nextFloat() < balance.getDouble("waves.special_roles.commander_chance") * bias.commanderMultiplier()) {
             BlockPos pos = spawnLocations.get(RANDOM.nextInt(spawnLocations.size())).pos;
             MobEntity commander = SpawnUtils.spawnCommander(world, pos, mobTier);
-            if (commander != null) trackedWaveMobs.add(commander.getUuid());
+            if (commander != null) {
+                trackedWaveMobs.add(commander.getUuid());
+                com.chaosstream.enemy.WaveTactics.registerSpecial(commander, mobTier);
+            }
         }
 
-        if (waveNumber >= 4 && RANDOM.nextFloat() < 0.20f * bias.bruteMultiplier()) {
+        if (waveNumber >= 4 && RANDOM.nextFloat() < balance.getDouble("waves.special_roles.brute_chance") * bias.bruteMultiplier()) {
             BlockPos pos = spawnLocations.get(RANDOM.nextInt(spawnLocations.size())).pos;
             MobEntity brute = SpawnUtils.spawnBrute(world, pos, mobTier);
-            if (brute != null) trackedWaveMobs.add(brute.getUuid());
+            if (brute != null) {
+                trackedWaveMobs.add(brute.getUuid());
+                com.chaosstream.enemy.WaveTactics.registerSpecial(brute, mobTier);
+            }
         }
 
-        if (waveNumber >= 3 && RANDOM.nextFloat() < 0.20f * bias.rammbockMultiplier()) {
+        if (waveNumber >= 3 && RANDOM.nextFloat() < balance.getDouble("waves.special_roles.rammbock_chance") * bias.rammbockMultiplier()) {
             BlockPos pos = spawnLocations.get(RANDOM.nextInt(spawnLocations.size())).pos;
             MobEntity rammbock = SpawnUtils.spawnRammbock(world, pos, mobTier);
-            if (rammbock != null) trackedWaveMobs.add(rammbock.getUuid());
+            if (rammbock != null) {
+                trackedWaveMobs.add(rammbock.getUuid());
+                com.chaosstream.enemy.WaveTactics.registerSpecial(rammbock, mobTier);
+            }
         }
     }
 
@@ -428,17 +411,22 @@ public class WaveManager {
     }
 
     private void spawnWaveMobs(ServerWorld world, BlockPos center, EntityType<?>[] mobTypes, int count, int tier) {
-        // Globales Cap: nie mehr als MAX_WAVE_MOBS lebende Wave-Mobs gleichzeitig
+        // Globales Cap: nie mehr als waves.max_wave_mobs lebende Wave-Mobs gleichzeitig
         int aliveWaveMobs = countLivingWaveMobs(world);
-        count = Math.min(count, MAX_WAVE_MOBS - aliveWaveMobs);
+        int maxWaveMobs = balance.getInt("waves.max_wave_mobs");
+        count = Math.min(count, maxWaveMobs - aliveWaveMobs);
         if (count <= 0) {
-            ChaosMod.LOGGER.debug("Wave-Mob-Cap erreicht ({}), Spawn übersprungen", MAX_WAVE_MOBS);
+            ChaosMod.LOGGER.debug("Wave-Mob-Cap erreicht ({}), Spawn übersprungen", maxWaveMobs);
             return;
         }
 
         // Calculate creeper quota for this spawn batch
-        int creeperQuota = Math.min(2, MAX_CREEPERS_PER_NIGHT - creepersSpawnedTonight);
+        int creeperQuota = Math.min(balance.getInt("waves.max_creepers_per_group"),
+            balance.getInt("waves.max_creepers_per_night") - creepersSpawnedTonight);
         int creepersThisBatch = 0;
+
+        // Gegner-KI: Gruppe pro Spawnstelle (sammelt sich kurz, dann gemeinsamer Vorstoß)
+        int squadId = com.chaosstream.enemy.WaveTactics.newSquad(center, world.getTime());
 
         for (int i = 0; i < count; i++) {
             // Random position around spawn center
@@ -452,8 +440,8 @@ public class WaveManager {
             BlockPos spawnPos = new BlockPos(x, y, z);
             EntityType<?> mobType = mobTypes[RANDOM.nextInt(mobTypes.length)];
 
-            // Controlled creeper spawning: 15% chance if quota allows
-            if (creepersThisBatch < creeperQuota && NightDirector.getInstance().allowsCreepers() && RANDOM.nextFloat() < 0.15f) {
+            // Controlled creeper spawning: waves.creeper_chance if quota allows
+            if (creepersThisBatch < creeperQuota && NightDirector.getInstance().allowsCreepers() && RANDOM.nextFloat() < balance.getDouble("waves.creeper_chance")) {
                 mobType = EntityType.CREEPER;
                 creepersThisBatch++;
                 creepersSpawnedTonight++;
@@ -467,6 +455,7 @@ public class WaveManager {
             if (spawned != null) {
                 trackedWaveMobs.add(spawned.getUuid());
                 NightDirector.getInstance().onWaveMobSpawned(spawned); // MG6: Blutmond-Affix
+                com.chaosstream.enemy.WaveTactics.register(spawned, squadId, tier); // Rolle CORE/HUNTER/FLANKER
             }
         }
     }
@@ -560,14 +549,16 @@ public class WaveManager {
     private void updateSpawnLocationEffects(ServerWorld world) {
         for (SpawnLocation loc : spawnLocations) {
             // Periodic particle effects
-            if (world.getTime() % 10 == 0) {
+            // Partikel-Budget (MO5): auf low aus, auf medium halb so oft
+            if (com.chaosstream.util.ParticleBudget.ambientEnabled()
+                    && world.getTime() % (10L * com.chaosstream.util.ParticleBudget.ambientIntervalMultiplier()) == 0) {
                 world.spawnParticles(ParticleTypes.PORTAL,
                     loc.pos.getX(), loc.pos.getY() + 1, loc.pos.getZ(),
                     5, 0.5, 1, 0.5, 0.1);
             }
 
             // Periodic portal ambient sound (every 5 seconds)
-            if (world.getTime() % 100 == 0) {
+            if (world.getTime() % 100 == 0 && com.chaosstream.util.SoundMix.ambientPortalEnabled()) {
                 SoundEffects.playPortalAmbient(world, loc.pos);
             }
         }
@@ -670,7 +661,7 @@ public class WaveManager {
     private BlockPos findRandomSpawnLocation(ServerWorld world, BlockPos centerPos) {
         for (int attempt = 0; attempt < 20; attempt++) {
             double angle = RANDOM.nextDouble() * Math.PI * 2;
-            double distance = MIN_SPAWN_DISTANCE + RANDOM.nextDouble() * (MAX_SPAWN_DISTANCE - MIN_SPAWN_DISTANCE);
+            double distance = randomSpawnDistance();
 
             int x = centerPos.getX() + (int)(Math.cos(angle) * distance);
             int z = centerPos.getZ() + (int)(Math.sin(angle) * distance);
@@ -685,7 +676,7 @@ public class WaveManager {
         }
 
         // Fallback
-        return centerPos.add(MIN_SPAWN_DISTANCE, 0, 0);
+        return centerPos.add(balance.getInt("waves.min_spawn_distance"), 0, 0);
     }
 
     /**
@@ -696,7 +687,7 @@ public class WaveManager {
     private BlockPos findRandomSpawnLocation(ServerWorld world, BlockPos centerPos, double angleMinRad, double angleMaxRad) {
         for (int attempt = 0; attempt < 20; attempt++) {
             double angle = angleMinRad + RANDOM.nextDouble() * (angleMaxRad - angleMinRad);
-            double distance = MIN_SPAWN_DISTANCE + RANDOM.nextDouble() * (MAX_SPAWN_DISTANCE - MIN_SPAWN_DISTANCE);
+            double distance = randomSpawnDistance();
 
             int x = centerPos.getX() + (int) (Math.sin(angle) * distance);
             int z = centerPos.getZ() - (int) (Math.cos(angle) * distance);
@@ -717,7 +708,7 @@ public class WaveManager {
      * Calculate mob tier based on chaos level and wave number (10 tiers)
      */
     private int calculateMobTier(int waveNumber, int chaosLevel) {
-        int baseTier = getTierFromChaos(chaosLevel);
+        int baseTier = getTierFromChaos(balance, chaosLevel);
         // Wave bonus: +1 tier per 3 waves (REDUCED: was per 2 waves)
         // Wave 1-3: +0, Wave 4-5: +1 (Integer-Division)
         int waveBonus = (waveNumber - 1) / 3;
@@ -726,20 +717,31 @@ public class WaveManager {
     }
 
     /**
-     * Get base tier from chaos level (10 tiers)
-     * BALANCING UPDATE: Significantly higher thresholds to accommodate higher chaos numbers
+     * Basis-Tier (1-10) zum Chaos-Level, Schwellen aus "waves.tier_chaos_thresholds".
      */
     public static int getTierFromChaos(int chaos) {
-        if (chaos <= 100) return 1;  // Was 30 -> 50 -> 100
-        if (chaos <= 200) return 2;  // Was 60 -> 100 -> 200
-        if (chaos <= 300) return 3;  // Was 90 -> 150 -> 300
-        if (chaos <= 400) return 4;  // Was 120 -> 200 -> 400
-        if (chaos <= 500) return 5;  // Was 160 -> 250 -> 500
-        if (chaos <= 600) return 6;  // Was 200 -> 300 -> 600
-        if (chaos <= 700) return 7;  // Was 250 -> 350 -> 700
-        if (chaos <= 800) return 8;  // Was 320 -> 400 -> 800
-        if (chaos <= 900) return 9;  // Was 400 -> 450 -> 900
-        return 10;
+        return getTierFromChaos(BalanceConfig.get(), chaos);
+    }
+
+    private static int getTierFromChaos(BalanceConfig config, int chaos) {
+        int tier = 1;
+        for (int threshold : config.getInts("waves.tier_chaos_thresholds")) {
+            if (chaos > threshold) tier++;
+        }
+        return tier;
+    }
+
+    private int warningTicks() {
+        return balance.getInt("waves.warning_ticks");
+    }
+
+    private int cooldownTicks() {
+        return balance.getInt("waves.cooldown_ticks");
+    }
+
+    private double randomSpawnDistance() {
+        int min = balance.getInt("waves.min_spawn_distance");
+        return min + RANDOM.nextDouble() * (balance.getInt("waves.max_spawn_distance") - min);
     }
 
     /**
@@ -748,14 +750,8 @@ public class WaveManager {
     private EntityType<?>[] getMobTypesNoCreeper(int waveNumber) {
         EntityType<?>[] themed = NightDirector.getInstance().getThemedMobTypes(waveNumber); // MG6: Nacht-Thema
         if (themed != null) return themed;
-        switch (waveNumber) {
-            case 1: return TIER_1_MOBS;  // No creepers in tier 1
-            case 2: return TIER_2_MOBS_NO_CREEPER;
-            case 3: return TIER_3_MOBS_NO_CREEPER;
-            case 4:
-            case 5: return TIER_4_MOBS;  // No creepers in tier 4
-            default: return TIER_1_MOBS;
-        }
+        int pool = Math.max(1, Math.min(4, waveNumber));
+        return BalanceRegistry.mobPool(balance, "waves.mob_pools.wave" + pool);
     }
 
     // ===== REINFORCEMENT SYSTEM =====
@@ -782,7 +778,7 @@ public class WaveManager {
         if (!isActiveWavePhase()) return;
         if (spawnLocations.isEmpty()) return;
 
-        if (currentTick - lastReinforcementTick >= REINFORCEMENT_INTERVAL) {
+        if (currentTick - lastReinforcementTick >= balance.getInt("waves.reinforcement.interval_ticks")) {
             spawnReinforcements(world, chaosLevel);
             lastReinforcementTick = currentTick;
         }
@@ -795,7 +791,8 @@ public class WaveManager {
         int waveNumber = getCurrentWaveNumber();
         if (waveNumber == 0) waveNumber = 1;
 
-        int reinforcementCount = REINFORCEMENT_MIN + RANDOM.nextInt(REINFORCEMENT_MAX - REINFORCEMENT_MIN + 1);
+        int min = balance.getInt("waves.reinforcement.min");
+        int reinforcementCount = min + RANDOM.nextInt(balance.getInt("waves.reinforcement.max") - min + 1);
         int tier = calculateMobTier(waveNumber, chaosLevel);
         EntityType<?>[] mobTypes = getMobTypesNoCreeper(waveNumber);
 
@@ -809,17 +806,6 @@ public class WaveManager {
             20, 1.0, 0.5, 1.0, 0.02);
 
         ChaosMod.LOGGER.debug("Spawned {} reinforcements at {} (Tier {})", reinforcementCount, loc.pos, tier);
-    }
-
-    private EntityType<?>[] getMobTypes(int waveNumber) {
-        switch (waveNumber) {
-            case 1: return TIER_1_MOBS;
-            case 2: return TIER_2_MOBS;
-            case 3: return TIER_3_MOBS;
-            case 4:
-            case 5: return TIER_4_MOBS;
-            default: return TIER_1_MOBS;
-        }
     }
 
     private String getWaveName(int waveNumber) {
@@ -845,6 +831,7 @@ public class WaveManager {
     }
 
     public void forceStartWave(ServerWorld world, ServerPlayerEntity player, int chaosLevel) {
+        balance = BalanceConfig.get();
         spawnLocations.clear();
         creepersSpawnedTonight = 0;
         lastReinforcementTick = world.getTime();
@@ -859,7 +846,7 @@ public class WaveManager {
         BlockPos villageCorePos = villageManager.getVillageCorePos();
 
         // Create spawn locations around village core
-        for (int i = 0; i < SPAWN_LOCATIONS_COUNT; i++) {
+        for (int i = 0; i < balance.getInt("waves.spawn_locations"); i++) {
             BlockPos spawnPos = findRandomSpawnLocation(world, villageCorePos);
             SpawnLocation location = new SpawnLocation(spawnPos, player.getUuid());
             spawnLocations.add(location);
@@ -877,6 +864,7 @@ public class WaveManager {
      * durchlaufen zu müssen. Siehe forceStartWave() für den Vorbild-Ablauf.
      */
     public void forceStartBossWave(ServerWorld world, ServerPlayerEntity player, int chaosLevel) {
+        balance = BalanceConfig.get();
         spawnLocations.clear();
         creepersSpawnedTonight = 0;
         lastReinforcementTick = world.getTime();
@@ -888,7 +876,7 @@ public class WaveManager {
         }
 
         BlockPos villageCorePos = villageManager.getVillageCorePos();
-        for (int i = 0; i < SPAWN_LOCATIONS_COUNT; i++) {
+        for (int i = 0; i < balance.getInt("waves.spawn_locations"); i++) {
             BlockPos spawnPos = findRandomSpawnLocation(world, villageCorePos);
             spawnLocations.add(new SpawnLocation(spawnPos, player.getUuid()));
             createSpawnMarker(world, spawnPos, true);
@@ -920,7 +908,7 @@ public class WaveManager {
         // Process each mob attacking the core
         for (MobEntity mob : nearbyMobs) {
             // Calculate damage based on mob type
-            int damage = getMobCoreDamage(mob.getType());
+            int damage = BalanceRegistry.coreDamage(balance, mob.getType());
 
             // Apply damage to core
             villageManager.damageCore(damage);
@@ -971,7 +959,7 @@ public class WaveManager {
 
             for (MobEntity mob : nearbyMobs) {
                 anyHit = true;
-                int damage = getMobCoreDamage(mob.getType());
+                int damage = BalanceRegistry.coreDamage(balance, mob.getType());
                 boolean destroyed = watchtower.damage(damage);
 
                 createWatchtowerHitEffect(world, watchtower.getPosition());
@@ -1008,7 +996,7 @@ public class WaveManager {
             15, 0.5, 1.0, 0.5, 0.05
         );
         world.playSound(null, pos, net.minecraft.sound.SoundEvents.ENTITY_GENERIC_EXPLODE,
-            net.minecraft.sound.SoundCategory.HOSTILE, 1.0f, 1.0f);
+            net.minecraft.sound.SoundCategory.HOSTILE, com.chaosstream.util.SoundMix.v(1.0f), 1.0f);
 
         for (ServerPlayerEntity player : players) {
             player.sendMessage(Text.literal("§c§l[!] Wachturm zerstört bei " + pos.toShortString()), false);
@@ -1022,21 +1010,6 @@ public class WaveManager {
             8, 0.3, 0.3, 0.3, 0.1
         );
         SoundEffects.playCoreHitSound(world, pos);
-    }
-
-    private int getMobCoreDamage(EntityType<?> mobType) {
-        // Different mobs deal different damage to the core
-        if (mobType == EntityType.CREEPER) return 10;
-        if (mobType == EntityType.RAVAGER) return 8;
-        if (mobType == EntityType.WITHER_SKELETON) return 5;
-        if (mobType == EntityType.BLAZE) return 5;
-        if (mobType == EntityType.WITCH) return 4;
-        if (mobType == EntityType.ENDERMAN) return 3;
-        if (mobType == EntityType.SKELETON) return 2;
-        if (mobType == EntityType.ZOMBIE) return 2;
-        if (mobType == EntityType.SPIDER) return 1;
-        if (mobType == EntityType.CAVE_SPIDER) return 1;
-        return 2; // Default damage
     }
 
     private void createCoreHitEffect(ServerWorld world, BlockPos corePos) {
@@ -1152,10 +1125,7 @@ public class WaveManager {
             return 0;
         }
 
-        long maxTicks = 1800; // 90 Sekunden Standard
-        if (currentPhase == WavePhase.WARNING) {
-            maxTicks = 600; // 30 Sekunden
-        }
+        long maxTicks = currentPhase == WavePhase.WARNING ? warningTicks() : cooldownTicks();
 
         // Rein tick-basiert (vorher: fehlerhafter Mix aus Wall-Clock und World-Ticks)
         long elapsed = lastWorldTick - phaseStartTick;

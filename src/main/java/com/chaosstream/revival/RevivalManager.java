@@ -1,6 +1,8 @@
 package com.chaosstream.revival;
 
+import com.chaosstream.config.BalanceConfig;
 import com.chaosstream.ChaosMod;
+import com.chaosstream.GravestoneManager;
 import com.chaosstream.economy.ResourceManager;
 import com.chaosstream.economy.ResourceType;
 import com.chaosstream.npc.NPCClass;
@@ -8,7 +10,9 @@ import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.stats.StatContainer;
 import com.google.gson.*;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +28,8 @@ public class RevivalManager {
     private static RevivalManager instance;
     private static final String DATA_FILE = "revival-queue.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final long TICKS_PER_DAY = 24000L;           // Ein Ingame-Tag in Ticks
+    private static final long GRAVE_ARCHIVE_AFTER_DAYS = 7L;    // Gräber nach X Ingame-Tagen archivieren
 
     private final RevivalQueue queue = new RevivalQueue();
     private int ticksSinceRevival = 0;
@@ -107,17 +113,18 @@ public class RevivalManager {
         RevivalQueue.RevivalEntry entry = queue.poll();
         if (entry == null) return;
 
-        // Check Ressourcen: 3 Essen benötigt
+        // Check Ressourcen: Essen (MP8: chaos-balance.json "costs.revival_food")
+        int foodCost = BalanceConfig.get().getInt("costs.revival_food");
         ResourceManager resourceManager = ResourceManager.getInstance();
-        if (!resourceManager.consumeResource(ResourceType.COOKED_FOOD, 3)) {
-            LOGGER.warn("Nicht genug Essen für Revival! (benötigt: 3)");
+        if (!resourceManager.consumeResource(ResourceType.COOKED_FOOD, foodCost)) {
+            LOGGER.warn("Nicht genug Essen für Revival! (benötigt: {})", foodCost);
             queue.add(entry.npc, entry.deathTime, entry.deathPos);  // Zurück in Queue
             return;
         }
 
         // Tracking für Resource-Flow Overlay
         com.chaosstream.economy.ResourceFlowTracker.getInstance()
-            .recordConsumption(ResourceType.COOKED_FOOD, 3, "REVIVAL");
+            .recordConsumption(ResourceType.COOKED_FOOD, foodCost, "REVIVAL");
 
         // Respawn
         ServerWorld world = server.getOverworld();
@@ -125,6 +132,7 @@ public class RevivalManager {
         if (spawnPos == null) spawnPos = entry.deathPos;
 
         NPCManager.getInstance().respawnNPC(world, spawnPos, entry.npc);
+        com.chaosstream.overlay.NightSummary.onRevive();
 
         LOGGER.info("NPC wiederbelebt: {}", entry.npc.getViewerName());
         saveQueue();
@@ -134,8 +142,24 @@ public class RevivalManager {
      * Check Permadeath (bei Tag-Ende)
      */
     public void checkPermadeath(MinecraftServer server) {
-        // TODO: Entferne NPCs die >1 Tag tot sind
-        LOGGER.debug("Permadeath-Check");
+        // Hinweis: Die Revival-Queue selbst wird bei jedem Nachtanbruch geleert
+        // (resetQueueOnNightfall) - dort bleibt kein NPC länger als einen Tag.
+        // Hier werden die Gräber permanent toter NPCs nach GRAVE_ARCHIVE_AFTER_DAYS archiviert.
+        if (server == null) return;
+        ServerWorld world = server.getOverworld();
+        if (world == null) return;
+
+        List<GravestoneManager.GravestoneEntry> archived = GravestoneManager.getInstance()
+            .archiveExpiredGraves(world, GRAVE_ARCHIVE_AFTER_DAYS * TICKS_PER_DAY);
+
+        for (GravestoneManager.GravestoneEntry entry : archived) {
+            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+                player.sendMessage(Text.literal("§8§l[FRIEDHOF] §r§7Das Grab von §e" + entry.viewerName
+                    + " §7wurde nach §f" + GRAVE_ARCHIVE_AFTER_DAYS + " Tagen §7ins Archiv verlegt. Ruhe in Frieden."), false);
+            }
+        }
+
+        LOGGER.debug("Permadeath-Check: {} Gräber archiviert", archived.size());
     }
 
     /**
@@ -153,6 +177,12 @@ public class RevivalManager {
                 // KRITISCH: Setze Worker-State auf DEAD
                 entry.npc.setState(com.chaosstream.npc.WorkerNPC.WorkerState.DEAD);
                 LOGGER.info("NPC {} ist permanent tot (Revival-Queue Reset)", entry.npc.getViewerName());
+
+                // Grabstein setzen, BEVOR NPCManager.saveNPCs() den DEAD-Worker verwirft
+                MinecraftServer server = ChaosMod.getServer();
+                if (server != null) {
+                    com.chaosstream.GravestoneManager.getInstance().placeGravestone(server.getOverworld(), entry.npc);
+                }
             }
 
             // Leere Queue
@@ -191,7 +221,7 @@ public class RevivalManager {
 
             root.add("queue", queueArray);
 
-            try (FileWriter writer = new FileWriter(DATA_FILE)) {
+            try (java.io.Writer writer = com.chaosstream.util.DataFiles.atomicWriter(com.chaosstream.util.DataFiles.world(DATA_FILE))) {
                 GSON.toJson(root, writer);
             }
         } catch (Exception e) {
@@ -200,13 +230,13 @@ public class RevivalManager {
     }
 
     private void loadQueue() {
-        File file = new File(DATA_FILE);
+        File file = com.chaosstream.util.DataFiles.world(DATA_FILE);
         if (!file.exists()) {
             LOGGER.info("Keine revival-queue.json gefunden");
             return;
         }
 
-        try (FileReader reader = new FileReader(file)) {
+        try (java.io.Reader reader = com.chaosstream.util.DataFiles.reader(file)) {
             JsonObject root = GSON.fromJson(reader, JsonObject.class);
             JsonArray queueArray = root.getAsJsonArray("queue");
 
@@ -348,6 +378,7 @@ public class RevivalManager {
 
         // Respawn NPC
         NPCManager.getInstance().respawnNPC(world, spawnPos, foundEntry.npc);
+        com.chaosstream.overlay.NightSummary.onRevive();
 
         // Visuelle Effekte: Totem-Partikel
         world.spawnParticles(
@@ -361,7 +392,7 @@ public class RevivalManager {
             null, spawnPos,
             net.minecraft.sound.SoundEvents.ITEM_TOTEM_USE,
             net.minecraft.sound.SoundCategory.PLAYERS,
-            1.0f, 1.0f
+            com.chaosstream.util.SoundMix.v(1.0f), 1.0f
         );
 
         LOGGER.info("Instant Revive: NPC {} sofort wiederbelebt!", npcName);

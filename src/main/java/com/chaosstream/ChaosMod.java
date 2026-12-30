@@ -1,6 +1,7 @@
 package com.chaosstream;
 
 import com.chaosstream.baseupgrade.BaseUpgradeManager;
+import com.chaosstream.config.BalanceConfig;
 import com.chaosstream.network.NetworkHandler;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
@@ -66,6 +67,12 @@ public class ChaosMod implements ModInitializer {
 
         // Initialize networking
         NetworkHandler.initServer();
+
+        // MP8: Balancing laden, bevor Manager Zahlen lesen; beim Server-Start erneut inkl. ID-Prüfung
+        BalanceConfig.reload();
+        ServerLifecycleEvents.SERVER_STARTING.register(starting ->
+            com.chaosstream.config.BalanceRegistry.validate(BalanceConfig.get())
+                .forEach(warning -> LOGGER.warn("Balancing: {}", warning)));
 
         // Initialize managers
         chaosManager = new ChaosManager();
@@ -205,6 +212,7 @@ public class ChaosMod implements ModInitializer {
             final int ticks = tickServer.getTicks();
             TickProfiler.run("Autosave", () -> autosaveTick(tickServer)); // MB2: zentraler Autosave
             TickProfiler.run("Wellen/Spawns", () -> spawnHandler.onServerTick(tickServer, chaosManager));
+            TickProfiler.run("Gegner-KI", () -> com.chaosstream.enemy.WaveTactics.tick(tickServer)); // Rollen/Sammeln/Anti-Stuck
 
             // Process tower attacks and player door handling for all worlds
             TickProfiler.run("Türme + Türen", () -> tickServer.getWorlds().forEach(world -> {
@@ -245,6 +253,11 @@ public class ChaosMod implements ModInitializer {
             // Nametag DataTracker Sync (2x pro Sekunde für flüssige HP/Activity Updates)
             if (ticks % 10 == 0) {
                 TickProfiler.run("NPC-Sync", () -> com.chaosstream.npc.NPCManager.getInstance().tickSyncedData());
+            }
+
+            // KI-Watchdog: eingefrorene NPCs erkennen + zurücksetzen (alle 5 s)
+            if (ticks % 100 == 50) {
+                TickProfiler.run("NPC-KI-Watchdog", () -> NPCManager.getInstance().tickAiWatchdog(tickServer));
             }
 
             // Periodischer NPC-Save (alle 30s, nur wenn Änderungen vorliegen)

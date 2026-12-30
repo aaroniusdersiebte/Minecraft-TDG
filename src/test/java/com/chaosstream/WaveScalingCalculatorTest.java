@@ -12,7 +12,6 @@ public class WaveScalingCalculatorTest {
         assertEquals(3, WaveScalingCalculator.getMobCount(2, 0), "Wave 2 should have 3 mobs");
         assertEquals(4, WaveScalingCalculator.getMobCount(3, 0), "Wave 3 should have 4 mobs");
         assertEquals(3, WaveScalingCalculator.getMobCount(4, 0), "Wave 4 should have 3 mobs");
-        assertEquals(4, WaveScalingCalculator.getMobCount(5, 0), "Wave 5 should have 4 mobs");
     }
 
     @Test

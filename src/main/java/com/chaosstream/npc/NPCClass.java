@@ -1,5 +1,6 @@
 package com.chaosstream.npc;
 
+import com.chaosstream.config.BalanceConfig;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 
@@ -13,40 +14,37 @@ import net.minecraft.item.Items;
  */
 public enum NPCClass {
     // Sammler (Kämpfen nachts)
-    STONE_MINER("Stein-Sammler", "§7", 20.0, 3.0, 1.0, Items.STONE_PICKAXE, 10),
-    IRON_MINER("Eisen-Sammler", "§f", 20.0, 3.0, 1.0, Items.IRON_PICKAXE, 5),
-    GOLD_MINER("Gold-Sammler", "§6", 20.0, 3.0, 1.0, Items.GOLDEN_PICKAXE, 3),
-    FARMER("Bauer", "§a", 20.0, 3.0, 1.0, Items.IRON_HOE, 15),
-    MUSHROOM_COLLECTOR("Pilz-Sammler", "§5", 20.0, 3.0, 1.0, Items.RED_MUSHROOM, 5),  // NEU
-    WOOD_COLLECTOR("Holz-Sammler", "§6", 20.0, 3.0, 1.0, Items.IRON_AXE, 10),         // NEU
+    STONE_MINER("Stein-Sammler", "§7", 3.0, 1.0, Items.STONE_PICKAXE),
+    IRON_MINER("Eisen-Sammler", "§f", 3.0, 1.0, Items.IRON_PICKAXE),
+    GOLD_MINER("Gold-Sammler", "§6", 3.0, 1.0, Items.GOLDEN_PICKAXE),
+    FARMER("Bauer", "§a", 3.0, 1.0, Items.IRON_HOE),
+    MUSHROOM_COLLECTOR("Pilz-Sammler", "§5", 3.0, 1.0, Items.RED_MUSHROOM),  // NEU
+    WOOD_COLLECTOR("Holz-Sammler", "§6", 3.0, 1.0, Items.IRON_AXE),         // NEU
 
     // Verarbeiter (COOK und BLASTER kämpfen nachts, ALCHEMIST und BLACKSMITH nicht)
-    COOK("Koch", "§c", 20.0, 3.0, 1.0, Items.CAMPFIRE, 0),
-    BLACKSMITH("Schmied", "§8", 25.0, 4.0, 1.0, Items.ANVIL, 0),
-    ALCHEMIST("Alchemist", "§5", 20.0, 0.0, 1.0, Items.BREWING_STAND, 0),
-    BLASTER("Bastler", "§c", 20.0, 2.0, 1.0, Items.TNT, 0),  // Zement + Repair Kits
+    COOK("Koch", "§c", 3.0, 1.0, Items.CAMPFIRE),
+    BLACKSMITH("Schmied", "§8", 4.0, 1.0, Items.ANVIL),
+    ALCHEMIST("Alchemist", "§5", 0.0, 1.0, Items.BREWING_STAND),
+    BLASTER("Bastler", "§c", 2.0, 1.0, Items.TNT),  // Zement + Repair Kits
 
     // Supporter (Kämpfen NICHT nachts)
-    HEALER("Heiler", "§d", 30.0, 0.0, 1.0, Items.GOLDEN_APPLE, 0),
-    BUILDER("Baumeister", "§e", 25.0, 2.0, 1.0, Items.GOLDEN_PICKAXE, 0);
+    HEALER("Heiler", "§d", 0.0, 1.0, Items.GOLDEN_APPLE),
+    BUILDER("Baumeister", "§e", 2.0, 1.0, Items.GOLDEN_PICKAXE);
 
     private final String displayName;
     private final String colorCode;
-    private final double baseHP;
     private final double baseDamage;
     private final double baseSpeed;
     private final Item handItem;
-    private final int dailyOutput;  // Ressourcen pro Tag (0 = keine passive Generierung)
 
-    NPCClass(String displayName, String colorCode, double baseHP, double baseDamage,
-             double baseSpeed, Item handItem, int dailyOutput) {
+    // MP8: base_hp und daily_output kommen aus chaos-balance.json ("classes")
+    NPCClass(String displayName, String colorCode, double baseDamage,
+             double baseSpeed, Item handItem) {
         this.displayName = displayName;
         this.colorCode = colorCode;
-        this.baseHP = baseHP;
         this.baseDamage = baseDamage;
         this.baseSpeed = baseSpeed;
         this.handItem = handItem;
-        this.dailyOutput = dailyOutput;
     }
 
     // Getters
@@ -59,7 +57,7 @@ public enum NPCClass {
     }
 
     public double getBaseHP() {
-        return baseHP;
+        return BalanceConfig.get().getDouble("classes." + toCommandString() + ".base_hp");
     }
 
     public double getBaseDamage() {
@@ -74,8 +72,9 @@ public enum NPCClass {
         return handItem;
     }
 
+    /** @return Ressourcen pro Tag (0 = keine passive Generierung) */
     public int getDailyOutput() {
-        return dailyOutput;
+        return BalanceConfig.get().getInt("classes." + toCommandString() + ".daily_output");
     }
 
     /**
