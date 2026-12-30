@@ -93,13 +93,14 @@ public class TemporaryEntityManager {
         golem.setPlayerCreated(true);
 
         world.spawnEntity(golem);
+        com.chaosstream.NightLogSummary.countOtherSpawn();
 
         // Registriere für Despawn
         long despawnTick = server.getTicks() + GOLEM_DURATION_TICKS;
         entities.put(golem.getUuid(), new TemporaryEntity(golem.getUuid(), viewerName, despawnTick));
 
         // Visuelle Effekte: Amboss-Sound + Eisen-Partikel
-        world.playSound(null, spawnPos, SoundEvents.BLOCK_ANVIL_PLACE, SoundCategory.NEUTRAL, 1.0f, 0.8f);
+        world.playSound(null, spawnPos, SoundEvents.BLOCK_ANVIL_PLACE, SoundCategory.NEUTRAL, com.chaosstream.util.SoundMix.v(1.0f), 0.8f);
         world.spawnParticles(ParticleTypes.CRIT,
             spawnPos.getX() + 0.5, spawnPos.getY() + 1.0, spawnPos.getZ() + 0.5,
             30, 0.5, 1.0, 0.5, 0.3);
@@ -157,7 +158,7 @@ public class TemporaryEntityManager {
         world.spawnParticles(ParticleTypes.CRIT,
             pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5,
             15, 0.5, 1.0, 0.5, 0.1);
-        world.playSound(null, pos, SoundEvents.ENTITY_IRON_GOLEM_DEATH, SoundCategory.NEUTRAL, 0.8f, 1.2f);
+        world.playSound(null, pos, SoundEvents.ENTITY_IRON_GOLEM_DEATH, SoundCategory.NEUTRAL, com.chaosstream.util.SoundMix.v(0.8f), 1.2f);
 
         // Entferne Entity
         entity.discard();

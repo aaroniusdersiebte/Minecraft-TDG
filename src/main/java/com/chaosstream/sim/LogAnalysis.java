@@ -60,7 +60,12 @@ public final class LogAnalysis {
         }
     }
 
-    public record Result(int nights, int brokenLines, Map<Integer, TierStats> byTier) {}
+    /**
+     * @param legacyNights Nächte ohne "enemy_spawns": dort zählen Zuschauer-Spawns als Gegner mit
+     * @param lastCoreMax  Core-Maximum der letzten Nacht (0 ohne Daten)
+     */
+    public record Result(int nights, int brokenLines, int legacyNights, int lastCoreMax,
+                         Map<Integer, TierStats> byTier) {}
 
     private LogAnalysis() {}
 
@@ -69,6 +74,8 @@ public final class LogAnalysis {
         Map<Integer, TierStats> byTier = new TreeMap<>();
         int nights = 0;
         int broken = 0;
+        int legacy = 0;
+        int lastCoreMax = 0;
         for (String line : lines) {
             if (line.isBlank()) continue;
             try {
@@ -83,7 +90,8 @@ public final class LogAnalysis {
                 long deaths = n.get("npc_deaths").getAsLong();
                 long npcStart = n.get("npc_count_start").getAsLong();
                 long chaos = n.get("chaos").getAsLong();
-                long spawns = n.get("spawns_total").getAsLong();
+                boolean hasEnemies = n.has("enemy_spawns");
+                long spawns = n.get(hasEnemies ? "enemy_spawns" : "spawns_total").getAsLong();
                 long kills = n.get("mob_kills").getAsLong();
                 boolean gameOver = n.get("game_over").getAsBoolean();
                 boolean finished = n.get("waves_finished").getAsBoolean();
@@ -91,6 +99,8 @@ public final class LogAnalysis {
                 // Erst nach vollständigem Lesen zählen, damit halbe Zeilen nichts verfälschen
                 TierStats s = byTier.computeIfAbsent(tier, k -> new TierStats());
                 nights++;
+                if (!hasEnemies) legacy++;
+                if (coreMax > 0) lastCoreMax = coreMax;
                 s.nights++;
                 s.chaos += chaos;
                 s.spawns += spawns;
@@ -109,7 +119,7 @@ public final class LogAnalysis {
                 broken++; // z. B. abgeschnittene letzte Zeile nach Absturz
             }
         }
-        return new Result(nights, broken, byTier);
+        return new Result(nights, broken, legacy, lastCoreMax, byTier);
     }
 
     private static boolean flag(JsonObject night, String name) {
@@ -121,6 +131,11 @@ public final class LogAnalysis {
         out.append(r.nights()).append(" Nächte");
         if (r.brokenLines() > 0) out.append(", ").append(r.brokenLines()).append(" defekte Zeilen übersprungen");
         out.append(". Tier = nach Aufwärm-Deckel und Comeback-Abzug.\n\n");
+        if (r.legacyNights() > 0) {
+            out.append("⚠ ").append(r.legacyNights()).append(" Nächte ohne Feld \"enemy_spawns\" (altes Log): Spawns ")
+                    .append("enthalten Zuschauer-NPCs, Villager, Helfer und TNT. Kill-Quote und Prognose je Mob ")
+                    .append("können dort zu niedrig sein.\n\n");
+        }
         if (r.nights() == 0) return out.toString();
 
         out.append("| Tier | Nächte | Chaos Ø | Spawns Ø | Kill-Quote | Core-Verlust Ø | NPC-Tode Ø | fertig | Comeback | Game-Over | Urteil |\n");

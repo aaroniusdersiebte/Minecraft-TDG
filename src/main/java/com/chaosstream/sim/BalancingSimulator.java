@@ -6,6 +6,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 
 /**
  * MP10: Balancing-Simulator ohne Spiel. Start: {@code ./gradlew balancingSim -PsimArgs="--dir <Server-Ordner>"}.
@@ -29,7 +32,7 @@ public final class BalancingSimulator {
               --workers a=2,b=1    NPC-Aufstellung von Hand (stone_miner, iron_miner, …)
               --towers archer=2    Türme (archer, cannon, healer, armor)
               --chaos 0,100,300    Chaos-Stufen für den Wellen-Testlauf
-              --days 5  --speed 0  --expertise 0  --yield 0  --deaths 1  --duty 0.3  --core 100
+              --days 5  --speed 0  --expertise 0  --yield 0  --deaths 1  --duty 0.3  --core <HP> (Standard: letztes core_hp_max im Log, sonst 100)
               --out <Datei>        Bericht zusätzlich als Markdown speichern""";
 
     private static final List<String> OPTIONS = List.of("dir", "log", "config", "npcs", "workers", "towers",
@@ -77,10 +80,10 @@ public final class BalancingSimulator {
         }
 
         out.append(WaveSimulator.format(config, chaosLevels(options.getOrDefault("chaos", "0,50,100,200,300,500")),
-                number(options, "core", 100), log));
+                number(options, "core", log != null && log.lastCoreMax() > 0 ? log.lastCoreMax() : 100), log));
 
         Map<String, Integer> workers;
-        Path npcs = path(options, "npcs", dir.resolve("world/chaosstream/npcs.json"));
+        Path npcs = path(options, "npcs", dir.resolve(levelName(dir)).resolve("chaosstream/npcs.json"));
         if (options.containsKey("workers")) {
             workers = counts(options.get("workers"));
         } else if (Files.exists(npcs)) {
@@ -88,6 +91,7 @@ public final class BalancingSimulator {
         } else if (options.containsKey("npcs")) {
             throw new IllegalArgumentException("npcs.json nicht gefunden: " + npcs);
         } else {
+            out.append("_Keine ").append(npcs).append(" – erfundene Standard-Aufstellung (--workers/--npcs)._\n\n");
             workers = counts("stone_miner=2,iron_miner=2,gold_miner=1,farmer=2,mushroom_collector=1,wood_collector=2");
         }
         workers.keySet().forEach(name -> config.getInt("classes." + name + ".daily_output"));
@@ -110,6 +114,18 @@ public final class BalancingSimulator {
             Files.writeString(Path.of(options.get("out")), report, StandardCharsets.UTF_8);
         }
         return report;
+    }
+
+    /** Wie DataFiles: "level-name" aus server.properties, sonst "world". */
+    private static String levelName(Path dir) throws IOException {
+        Path file = dir.resolve("server.properties");
+        if (!Files.exists(file)) return "world";
+        Properties properties = new Properties();
+        try (Reader reader = new InputStreamReader(Files.newInputStream(file), StandardCharsets.UTF_8)) {
+            properties.load(reader);
+        }
+        String name = properties.getProperty("level-name", "world").trim();
+        return name.isEmpty() ? "world" : name;
     }
 
     /** Lädt eine Kopie, weil BalanceConfig fehlende Schlüssel in die Datei zurückschreibt. */

@@ -8,7 +8,11 @@ import com.chaosstream.economy.ResourceManager;
 import com.chaosstream.economy.ResourceType;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -89,6 +93,32 @@ class SimulatorTest {
                 "\"warmup_cap\":false,\"comeback\":true");
 
         assertEquals(java.util.Set.of(3, 4), LogAnalysis.analyze(List.of(night, comeback), 3).byTier().keySet());
+    }
+
+    @Test
+    void logPrefersEnemySpawnsAndKeepsCoreMax() {
+        String old = "{\"base_tier\":1,\"chaos\":20,\"spawns_total\":40,\"mob_kills\":30,\"core_hp_start\":150,"
+                + "\"core_hp_min\":120,\"core_hp_max\":150,\"npc_deaths\":0,\"npc_count_start\":8,"
+                + "\"game_over\":false,\"waves_finished\":true}";
+        String current = old.replace("\"mob_kills\"", "\"enemy_spawns\":20,\"mob_kills\"");
+        LogAnalysis.Result result = LogAnalysis.analyze(List.of(old, current), 3);
+
+        assertEquals(1, result.legacyNights());
+        assertEquals(150, result.lastCoreMax());
+        assertEquals(60.0 / (40 + 20), result.byTier().get(1).coreLossPerSpawn(), 1e-9);
+    }
+
+    @Test
+    void npcPathFollowsLevelName(@TempDir Path dir) throws IOException {
+        Files.writeString(dir.resolve("server.properties"), "level-name=stream\n");
+        Files.createDirectories(dir.resolve("stream/chaosstream"));
+        Files.writeString(dir.resolve("stream/chaosstream/npcs.json"), "{\"npcs\":[{\"class\":\"IRON_MINER\"}]}");
+
+        String report = BalancingSimulator.run(Map.of("dir", dir.toString()));
+        assertTrue(report.contains("{iron_miner=1}"));
+
+        Files.writeString(dir.resolve("server.properties"), "level-name=andere\n");
+        assertTrue(BalancingSimulator.run(Map.of("dir", dir.toString())).contains("Standard-Aufstellung"));
     }
 
     @Test

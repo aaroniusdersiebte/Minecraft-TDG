@@ -224,7 +224,7 @@ public class SpawnHandler {
                     villager.setCustomName(Text.literal("§b" + villagerName));
                     villager.setCustomNameVisible(true);
                     world.spawnEntity(villager);
-                    NightLogSummary.countSpawn();
+                    NightLogSummary.countOtherSpawn();
 
                     player.sendMessage(Text.literal("§b§l" + villagerName + " has joined as a villager!"), false);
                     ChaosMod.LOGGER.debug("Spawned villager '{}' for player {}", villagerName, player.getName().getString());
@@ -361,7 +361,7 @@ public class SpawnHandler {
                 com.chaosstream.npc.WorkerNPC worker = npcManager.spawnWorker(world, spawnPos, viewerName, npcClass);
 
                 if (worker != null) {
-                    NightLogSummary.countSpawn();
+                    NightLogSummary.countOtherSpawn();
                     // Nachricht an Spieler
                     String message = String.format("§b✦ %s ist als %s%s §bangekommen! ✦",
                         viewerName,
@@ -418,7 +418,7 @@ public class SpawnHandler {
                     tnt.setFuse(fuseTicks);
                     tnt.addCommandTag(com.chaosstream.safety.StreamerShield.VIEWER_TNT_TAG); // MS3
                     world.spawnEntity(tnt);
-                    NightLogSummary.countSpawn();
+                    NightLogSummary.countOtherSpawn();
 
                     // Smoke particles
                     world.spawnParticles(ParticleTypes.SMOKE,
@@ -589,7 +589,7 @@ public class SpawnHandler {
                     }
 
                     world.spawnEntity(helper);
-                    NightLogSummary.countSpawn();
+                    NightLogSummary.countOtherSpawn();
 
                     // Friendly particles
                     world.spawnParticles(ParticleTypes.HEART,
