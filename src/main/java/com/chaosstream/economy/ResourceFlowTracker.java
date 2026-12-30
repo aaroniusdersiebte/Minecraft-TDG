@@ -1,5 +1,6 @@
 package com.chaosstream.economy;
 
+import com.chaosstream.GameContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -13,7 +14,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class ResourceFlowTracker {
     private static final Logger LOGGER = LoggerFactory.getLogger("ResourceFlowTracker");
-    private static ResourceFlowTracker instance;
 
     // History-Buffer Größe (60 Einträge = 60 Minuten bei 1 Min Intervall)
     private static final int HISTORY_SIZE = 60;
@@ -37,10 +37,7 @@ public class ResourceFlowTracker {
     }
 
     public static ResourceFlowTracker getInstance() {
-        if (instance == null) {
-            instance = new ResourceFlowTracker();
-        }
-        return instance;
+        return GameContext.get(ResourceFlowTracker.class, ResourceFlowTracker::new);
     }
 
     // ==================== TRACKING METHODS ====================

@@ -72,10 +72,6 @@ public class ChaosMod implements ModInitializer {
             LOGGER.info("Server started - Starting file watcher...");
             server = serverInstance;  // Speichere Server-Referenz für globalen Zugriff
 
-            getFileWatcher().start();
-            // MP6: WebSocket-Bridge (Dateibrücke bleibt als Fallback aktiv)
-            com.chaosstream.bridge.Bridge.start(new java.io.File("."), getFileWatcher()::dispatch);
-
             // Initialisiere Glowing-Teams für Rüstungs-Effekte
             com.chaosstream.util.GlowingTeamManager.getInstance().initializeTeams(server);
 
@@ -90,6 +86,11 @@ public class ChaosMod implements ModInitializer {
 
             // Initialisiere Viewer-Event-System
             ViewerEventManager.getInstance().setServer(server);
+
+            // Commands erst annehmen, wenn alles oben initialisiert ist
+            getFileWatcher().start();
+            // MP6: WebSocket-Bridge (Dateibrücke bleibt als Fallback aktiv)
+            com.chaosstream.bridge.Bridge.start(new java.io.File("."), getFileWatcher()::dispatch);
         });
 
         ServerLifecycleEvents.SERVER_STOPPING.register(stoppingServer -> {
@@ -503,7 +504,7 @@ public class ChaosMod implements ModInitializer {
     }
 
     public static FileWatcher getFileWatcher() {
-        return GameContext.get(FileWatcher.class, () -> new FileWatcher(getChaosManager(), getSpawnHandler()));
+        return GameContext.get(FileWatcher.class, FileWatcher::new);
     }
 
     public static WallBlueprintManager getWallBlueprintManager() {

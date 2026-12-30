@@ -39,7 +39,6 @@ import java.util.Random;
  */
 public final class NightDirector {
     private static final Logger LOGGER = LoggerFactory.getLogger("NightDirector");
-    private static NightDirector instance;
     private static final Random RANDOM = new Random();
 
     // === Tageszeit (identisch zu DayNightManager/WaveManager) ===
@@ -84,10 +83,7 @@ public final class NightDirector {
     }
 
     public static NightDirector getInstance() {
-        if (instance == null) {
-            instance = new NightDirector();
-        }
-        return instance;
+        return GameContext.get(NightDirector.class, NightDirector::new);
     }
 
     // =====================================================================
@@ -213,7 +209,8 @@ public final class NightDirector {
 
     private void onSunset(MinecraftServer server) {
         int upcomingNight = nightsThisSession + 1;
-        boolean warmup = upcomingNight <= warmupNights();
+        boolean finale = com.chaosstream.season.SeasonManager.getInstance().isFinaleNight();
+        boolean warmup = !finale && upcomingNight <= warmupNights();
 
         // MG6: Thema der kommenden Nacht würfeln (nie in Aufwärmnächten, nie zweimal dasselbe)
         upcomingTheme = NightTheme.NONE;
@@ -238,8 +235,8 @@ public final class NightDirector {
     }
 
     private void onChaosCheckFinished(MinecraftServer server) {
-        int chaos = currentChaos();
-        boolean bossNight = chaos >= bossChaos();
+        int chaos = currentChaos() + com.chaosstream.season.SeasonManager.getInstance().chaosBonus();
+        boolean bossNight = chaos >= bossChaos() || com.chaosstream.season.SeasonManager.getInstance().isFinaleNight();
 
         if (bossAnnounced) {
             if (bossNight) {
@@ -261,13 +258,19 @@ public final class NightDirector {
     private void onNightStart(MinecraftServer server, ServerWorld world) {
         nightsThisSession++;
         nightBalance = BalanceConfig.get();
-        warmupTonight = nightsThisSession <= warmupNights();
+        boolean finale = com.chaosstream.season.SeasonManager.getInstance().isFinaleNight();
+        warmupTonight = !finale && nightsThisSession <= warmupNights();
         currentTheme = warmupTonight ? NightTheme.NONE : upcomingTheme;
         upcomingTheme = NightTheme.NONE;
         lastSeenWave = 0;
 
         ComebackManager comeback = ComebackManager.getInstance();
         comeback.onNightStart();
+
+        if (finale) {
+            sendTitle(server, "§4§lFINALE", "§cÜbersteht diese Nacht und die Saison ist gewonnen!");
+            broadcast(server, "§4§l⚔ FINALE! §r§cDer Boss kommt garantiert.");
+        }
 
         // MG7: Countdown-Bossbar endet mit Nachtbeginn
         removeBossBar();
@@ -349,8 +352,9 @@ public final class NightDirector {
     // =====================================================================
 
     private void checkBossAnnouncement(MinecraftServer server, long timeOfDay) {
-        int chaos = currentChaos();
-        if (chaos < BalanceConfig.get().getInt("waves.boss_announce_chaos")) return;
+        int chaos = currentChaos() + com.chaosstream.season.SeasonManager.getInstance().chaosBonus();
+        if (chaos < BalanceConfig.get().getInt("waves.boss_announce_chaos")
+            && !com.chaosstream.season.SeasonManager.getInstance().isFinaleNight()) return;
 
         bossAnnounced = true;
         bossBarTotalTicks = Math.max(1, ticksUntilNight(timeOfDay));

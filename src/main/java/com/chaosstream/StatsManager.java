@@ -22,7 +22,6 @@ import java.util.stream.Collectors;
  */
 public class StatsManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("ChaosMod");
-    private static StatsManager instance;
 
     private final File exportFile;
     private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
@@ -45,10 +44,7 @@ public class StatsManager {
     }
 
     public static StatsManager getInstance() {
-        if (instance == null) {
-            instance = new StatsManager();
-        }
-        return instance;
+        return GameContext.get(StatsManager.class, StatsManager::new);
     }
 
     /**
@@ -80,9 +76,11 @@ public class StatsManager {
 
             // ===== Wave-Daten =====
             JsonObject waveData = new JsonObject();
-            waveData.addProperty("current_wave", 0); // TODO: Von WaveManager holen wenn public
+            WaveManager waveManager = ChaosMod.getWaveManager();
+            waveData.addProperty("current_wave", waveManager != null ? waveManager.getCurrentWaveNumber() : 0);
             waveData.addProperty("total_completed", totalWavesCompleted);
-            waveData.addProperty("is_active", false); // TODO: Von WaveManager holen
+            waveData.addProperty("is_active", waveManager != null && waveManager.isWaveActive());
+            waveData.addProperty("phase", waveManager != null ? waveManager.getCurrentPhase() : "INACTIVE");
             root.add("wave", waveData);
 
             // ===== Village Core Daten =====
@@ -156,7 +154,7 @@ public class StatsManager {
             root.add("players", playersArray);
 
             // Schreibe in Datei
-            try (FileWriter writer = new FileWriter(exportFile)) {
+            try (java.io.Writer writer = com.chaosstream.util.DataFiles.atomicWriter(exportFile)) {
                 gson.toJson(root, writer);
             }
 

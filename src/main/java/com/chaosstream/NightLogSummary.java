@@ -78,4 +78,14 @@ public final class NightLogSummary {
         ChaosMod.LOGGER.info("Nacht-Zusammenfassung: {} Monster-Kills, {} Spawns, {} Commands",
             KILLS.getAndSet(0), SPAWNS.getAndSet(0), COMMANDS.getAndSet(0));
     }
+
+    /** MP9: Zustand des letzten Serverlaufs verwerfen. */
+    public static void reset() {
+        KILLS.set(0);
+        SPAWNS.set(0);
+        COMMANDS.set(0);
+        NIGHT_KILLS.set(0);
+        NIGHT_SPAWNS.set(0);
+        NIGHT_NPC_DEATHS.set(0);
+    }
 }

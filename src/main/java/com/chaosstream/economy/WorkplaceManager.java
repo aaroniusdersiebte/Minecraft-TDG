@@ -1,5 +1,6 @@
 package com.chaosstream.economy;
 
+import com.chaosstream.GameContext;
 import com.chaosstream.npc.NPCClass;
 import com.google.gson.*;
 import net.minecraft.util.math.BlockPos;
@@ -16,7 +17,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class WorkplaceManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("WorkplaceManager");
-    private static WorkplaceManager instance;
     private static final String DATA_FILE = "workplaces.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -27,10 +27,7 @@ public class WorkplaceManager {
     }
 
     public static WorkplaceManager getInstance() {
-        if (instance == null) {
-            instance = new WorkplaceManager();
-        }
-        return instance;
+        return GameContext.get(WorkplaceManager.class, WorkplaceManager::new);
     }
 
     public void setWorkplace(NPCClass npcClass, BlockPos pos) {
@@ -62,7 +59,7 @@ public class WorkplaceManager {
 
             root.add("workplaces", workplacesObj);
 
-            try (FileWriter writer = new FileWriter(DATA_FILE)) {
+            try (java.io.Writer writer = com.chaosstream.util.DataFiles.atomicWriter(com.chaosstream.util.DataFiles.world(DATA_FILE))) {
                 GSON.toJson(root, writer);
             }
         } catch (Exception e) {
@@ -71,13 +68,13 @@ public class WorkplaceManager {
     }
 
     private void loadWorkplaces() {
-        File file = new File(DATA_FILE);
+        File file = com.chaosstream.util.DataFiles.world(DATA_FILE);
         if (!file.exists()) {
             LOGGER.info("Keine workplaces.json gefunden");
             return;
         }
 
-        try (FileReader reader = new FileReader(file)) {
+        try (java.io.Reader reader = com.chaosstream.util.DataFiles.reader(file)) {
             JsonObject root = GSON.fromJson(reader, JsonObject.class);
             JsonObject workplacesObj = root.getAsJsonObject("workplaces");
 

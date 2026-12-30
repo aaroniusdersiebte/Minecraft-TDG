@@ -1,5 +1,6 @@
 package com.chaosstream.economy;
 
+import com.chaosstream.GameContext;
 import com.chaosstream.npc.NPCClass;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
@@ -20,7 +21,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class TheoreticalFlowCalculator {
     private static final Logger LOGGER = LoggerFactory.getLogger("TheoreticalFlowCalculator");
-    private static TheoreticalFlowCalculator instance;
 
     // Klassenwechsel-Tracking: UUID → Zeitpunkt des letzten Wechsels
     private final Map<UUID, Long> classChangeTimestamps = new ConcurrentHashMap<>();
@@ -34,10 +34,7 @@ public class TheoreticalFlowCalculator {
     private TheoreticalFlowCalculator() {}
 
     public static TheoreticalFlowCalculator getInstance() {
-        if (instance == null) {
-            instance = new TheoreticalFlowCalculator();
-        }
-        return instance;
+        return GameContext.get(TheoreticalFlowCalculator.class, TheoreticalFlowCalculator::new);
     }
 
     /**

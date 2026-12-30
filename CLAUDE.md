@@ -74,6 +74,15 @@ This is **Chaos Stream Mod**, a Minecraft Fabric server mod for Minecraft 1.20.1
 - Loot generation for lootboxes is randomized and configurable
 - **Sound System** (NEW): Uses `ServerWorld.playSound()` API with long seed parameter (0L for default)
 - **Visual Effects** (NEW): Extensive particle systems (15+ particle types) and cosmetic lightning strikes
+- **Manager-Lebenszyklus (MP9)**: Alle Server-Manager leben im `GameContext`; `ChaosMod.startContext()` legt ihn in
+  SERVER_STARTING neu an, SERVER_STOPPED verwirft ihn. Neue Manager: `getInstance()` =
+  `GameContext.get(X.class, X::new)`, kein `static instance`, Referenzen nicht in statischen Feldern/Listenern merken.
+  Statischer Zustand außerhalb bekommt `reset()` und kommt in `ChaosMod.resetStaticState()`.
+- **Externe Commands (MP9)**: in `command/*Commands` bei `ViewerCommandRegistry` registrieren (kein switch mehr im
+  `FileWatcher`), Namen in `ViewerCommandRegistryTest` ergänzen.
+- **Aufteilung (MP9)**: `npc/NPCManager` (Daten/Spawn) + `NpcAi`, `NpcAiWatchdog`, `NpcLifecycle`, `NpcCleanup`;
+  `network/NetworkHandler` (Receiver + Fassade) + `*Sync`, `NpcActions`; `client/VillageTerminalScreen` + Tabs in
+  `client/terminal/`.
 - **Persistenz (MB2/3/9)**: Neue JSON-Dateien immer über `util/DataFiles` – `world(name)` für Spielstand
   (`<level-name>/chaosstream/`, level-name aus `server.properties`), `exchange(name)` für Visualizer-Austausch (Root),
   schreiben mit `DataFiles.atomicWriter(file)`, lesen mit `DataFiles.reader(file)` (.bak-Fallback).
@@ -415,6 +424,16 @@ chaos_start/end/delta,core_*,created_at,shown_until}|null`. `stream-overlay.html
   Base-Upgrades, NPC-Level/Stats; NPCs, Türme, Mauern, Spieler-Level bleiben. **Neue dauerhafte Fortschrittswerte
   in `SeasonManager.beginNewSeason` mit zurücksetzen.** Start-Boni: `season.unlocks`.
 - `overlay-state.json` hat `season{enabled,number,night,nights,finale,difficulty,wins,played,result}`.
+
+### Upgrade-Karten (MG9, Paket `cards/`)
+- Bei Tagesanbruch 3 Karten (je Vorteil + Nachteil), Abstimmung `cards.vote_seconds` (120 s, steht in der Pause,
+  endet spätestens zum Sonnenuntergang), ohne Stimmen/bei Gleichstand Zufall. Stapeln bis `cards.max_stacks`;
+  Verfall bei Game Over / neuer Saison. `/chaos cards [start|end|reset|vote n]`.
+- Stand: `<welt>/chaosstream/upgrade-cards.json`. Zahlen: `cards.<id>.bonus/malus` (positiv, Richtung in
+  `UpgradeCard`). Neue Karte: Enum + Zahlen; neue Wirkung: `CardEffect` + Hook, der `CardEffects.factor/flat` liest.
+  `sim/` rechnet ohne Karten.
+- Stimmen: Visualizer `!karte 1/2/3` (`CardVote.js`, gebündelt `card_vote {round_id, votes}`), Ansagen aus
+  `card-vote.json` (Server-Root); `overlay-state.json → cards`; HUD über `CardStatePacket`.
 
 ### Treue-Belohnung
 `ViewerLoyalty` zählt Streams pro Zuschauer in `viewer-loyalty.json` (neuer Stream nach 6h Pause; überlebt

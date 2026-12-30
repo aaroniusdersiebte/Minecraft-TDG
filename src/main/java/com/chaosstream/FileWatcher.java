@@ -1,8 +1,8 @@
 package com.chaosstream;
 
 import com.chaosstream.bridge.CommandDedupe;
-import com.chaosstream.npc.NPCManager;
-import com.chaosstream.npc.WorkerNPC;
+import com.chaosstream.command.CommandCall;
+import com.chaosstream.command.ViewerCommandRegistry;
 import com.chaosstream.viewer.CommandResultManager;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -18,8 +18,6 @@ public class FileWatcher {
     private static final String COMMANDS_DIR = "chaos-commands";
     private static final Gson GSON = new Gson();
 
-    private final ChaosManager chaosManager;
-    private final SpawnHandler spawnHandler;
     private Thread watcherThread;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
@@ -30,9 +28,7 @@ public class FileWatcher {
 
     private final CommandDedupe dedupe = new CommandDedupe(new File("chaos-commands-seen.json"));
 
-    public FileWatcher(ChaosManager chaosManager, SpawnHandler spawnHandler) {
-        this.chaosManager = chaosManager;
-        this.spawnHandler = spawnHandler;
+    public FileWatcher() {
 
         // Create commands directory if it doesn't exist
         File dir = new File(COMMANDS_DIR);
@@ -66,9 +62,15 @@ public class FileWatcher {
             watcherThread.interrupt();
             try {
                 watcherThread.join(2000); // MP9: kein Command darf in den nächsten GameContext rutschen
+                if (watcherThread.isAlive()) {
+                    ChaosMod.LOGGER.warn("File watcher hat nach 2 s noch nicht beendet");
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
+        }
+        synchronized (this) {
+            // MP9: auf einen noch laufenden dispatch() (Bridge-Thread) warten, bevor gespeichert wird
         }
         ChaosMod.LOGGER.info("File watcher stopped");
     }
@@ -255,6 +257,9 @@ public class FileWatcher {
             if (file.delete()) {
                 ChaosMod.LOGGER.debug("Deleted processed command file: {}", file.getName());
             }
+        } catch (InterruptedException e) {
+            // Server-Stop: Datei liegen lassen, der nächste Start verarbeitet sie
+            Thread.currentThread().interrupt();
         } catch (Exception e) {
             ChaosMod.LOGGER.error("Error processing command file: {}", file.getName(), e);
             // Verschiebe fehlerhafte Dateien in error/ statt zu löschen
@@ -349,37 +354,7 @@ public class FileWatcher {
         handleCommand(command, data);
     }
 
-    /**
-     * MG9: Stimmen zur Kartenwahl. Sammelform {@code {round_id, votes:{zuschauer:1-3}}} (Visualizer,
-     * Stimmen alter Runden verfallen) oder einzeln {@code {viewer_name, choice}}.
-     */
-    private void handleCardVote(JsonObject data, String commandId) {
-        var cards = com.chaosstream.cards.UpgradeCardManager.getInstance();
-        int counted = 0;
-        boolean current = !data.has("round_id") || data.get("round_id").getAsLong() == cards.getRoundId();
-        if (current && data.has("votes") && data.get("votes").isJsonObject()) {
-            for (var entry : data.getAsJsonObject("votes").entrySet()) {
-                if (entry.getValue().isJsonPrimitive() && entry.getValue().getAsJsonPrimitive().isNumber()
-                        && cards.vote(entry.getKey(), entry.getValue().getAsInt())) {
-                    counted++;
-                }
-            }
-        } else if (current && data.has("viewer_name") && data.has("choice")) {
-            if (cards.vote(data.get("viewer_name").getAsString(), data.get("choice").getAsInt())) counted++;
-        }
-        CommandResultManager results = CommandResultManager.getInstance();
-        if (counted > 0) {
-            results.success(commandId, "card_vote", null, counted + " Stimme(n) gezählt.");
-        } else {
-            results.fail(commandId, "card_vote", null, "no_vote_open", "Gerade läuft keine passende Kartenwahl.");
-        }
-    }
-
     private void handleCommand(String command, JsonObject data) {
-        // MZ1: Visualizer setzt command_id → Ergebnis landet in command-results.json
-        final String commandId = data.has("command_id") && !data.get("command_id").isJsonNull()
-                ? data.get("command_id").getAsString() : null;
-        final CommandResultManager results = CommandResultManager.getInstance();
         // MO2 Event-Ticker: Zuschauer-Aktionen fürs Overlay
         try {
             String who = tickerName(data, "viewer_name", "user", "username", "triggered_by", "source");
@@ -388,277 +363,9 @@ public class FileWatcher {
         } catch (Exception e) {
             ChaosMod.LOGGER.debug("Event-Ticker: Command {} nicht abbildbar", command, e);
         }
-        switch (command.toLowerCase()) {
-            case "add_chaos":
-                int amount = data.has("amount") ? data.get("amount").getAsInt() : 10;
-                String source = data.has("source") ? data.get("source").getAsString() : "unknown";
-                chaosManager.addChaos(amount);
-                ChaosMod.LOGGER.debug("Added {} chaos from source: {}", amount, source);
-                break;
-
-            case "spawn_creeper":
-                String creeperPlayer = data.has("player") ? data.get("player").getAsString() : null;
-                spawnHandler.queueCreeperSpawn(creeperPlayer);
-                ChaosMod.LOGGER.debug("Queued creeper spawn for player: {}", creeperPlayer);
-                break;
-
-            case "spawn_lootbox":
-                String lootboxPlayer = data.has("player") ? data.get("player").getAsString() : null;
-                spawnHandler.queueLootboxSpawn(lootboxPlayer);
-                ChaosMod.LOGGER.debug("Queued lootbox spawn for player: {}", lootboxPlayer);
-                break;
-
-            case "create_villager":
-                String villagerName = data.has("name") ? data.get("name").getAsString() : "Viewer";
-                String villagerPlayer = data.has("player") ? data.get("player").getAsString() : null;
-                spawnHandler.queueVillagerSpawn(villagerName, villagerPlayer);
-                ChaosMod.LOGGER.debug("Queued villager spawn with name: {} for player: {}", villagerName, villagerPlayer);
-                break;
-
-            case "spawn_worker":
-                String workerName = data.has("viewer_name") ? data.get("viewer_name").getAsString() : "Worker";
-                // Visualizer schreibt "npc_class", Fallback auf "class" für Kompatibilität
-                String workerClass = data.has("npc_class") && !data.get("npc_class").isJsonNull()
-                        ? data.get("npc_class").getAsString()
-                        : (data.has("class") ? data.get("class").getAsString() : "stone_miner");
-                String workerPlayer = data.has("player") ? data.get("player").getAsString() : null;
-                spawnHandler.queueWorkerSpawn(workerName, workerClass, workerPlayer, commandId);
-                ChaosMod.LOGGER.debug("Queued worker spawn: {} (Class: {}) for player: {}", workerName, workerClass, workerPlayer);
-                break;
-
-            case "change_class":
-                String viewerName = data.has("viewer_name") ? data.get("viewer_name").getAsString() : null;
-                String newClass = data.has("new_class") ? data.get("new_class").getAsString() : null;
-
-                if (viewerName != null && newClass != null) {
-                    ClassChangeManager classChangeManager = ClassChangeManager.getInstance();
-                    com.chaosstream.npc.NPCManager npcManager = com.chaosstream.npc.NPCManager.getInstance();
-
-                    // Check Cooldown
-                    if (!classChangeManager.canChangeClass(viewerName)) {
-                        ChaosMod.LOGGER.warn("Viewer {} hat noch Cooldown für Klassen-Wechsel!", viewerName);
-                        results.fail(commandId, "change_class", viewerName, "cooldown",
-                            "Klassenwechsel noch im Cooldown - bitte spaeter erneut.");
-                        break;
-                    }
-
-                    // Parse neue Klasse (Validierung)
-                    com.chaosstream.npc.NPCClass targetClass = com.chaosstream.npc.NPCClass.fromString(newClass);
-                    if (targetClass == null) {
-                        ChaosMod.LOGGER.warn("Ungültige NPC-Klasse: {}", newClass);
-                        results.fail(commandId, "change_class", viewerName, "invalid_class", "Ungueltige Klasse: " + newClass);
-                        break;
-                    }
-
-                    // Führe Klassen-Wechsel durch
-                    boolean success = npcManager.changeNPCClass(viewerName, newClass);
-
-                    if (success) {
-                        classChangeManager.applyClassChange(viewerName);
-                        ChaosMod.LOGGER.debug("Viewer {} hat Klasse gewechselt zu: {}", viewerName, newClass);
-                        results.success(commandId, "change_class", viewerName,
-                            "Dein NPC ist jetzt " + targetClass.getDisplayName() + ".");
-                    } else {
-                        ChaosMod.LOGGER.warn("Klassen-Wechsel fehlgeschlagen für Viewer: {}", viewerName);
-                        results.fail(commandId, "change_class", viewerName, "no_npc",
-                            "Klassenwechsel nicht moeglich - kein lebender NPC gefunden.");
-                    }
-                } else {
-                    ChaosMod.LOGGER.warn("change_class command missing viewer_name or new_class!");
-                }
-                break;
-
-            case "card_vote": // MG9
-                handleCardVote(data, commandId);
-                break;
-
-            case "levelup_choice":
-                String levelUpViewer = data.has("viewer_name") ? data.get("viewer_name").getAsString() : null;
-                int choiceId = data.has("choice") ? data.get("choice").getAsInt() : -1;
-
-                if (levelUpViewer != null && choiceId >= 1 && choiceId <= 3) {
-                    com.chaosstream.npc.stats.XPManager.ChoiceResult choice =
-                        com.chaosstream.npc.stats.XPManager.getInstance().processLevelUpChoiceDetailed(levelUpViewer, choiceId);
-                    if (choice.success()) {
-                        ChaosMod.LOGGER.debug("Level-Up Choice verarbeitet: {} wählte Option {}", levelUpViewer, choiceId);
-                        results.success(commandId, "levelup_choice", levelUpViewer, choice.message());
-                    } else {
-                        ChaosMod.LOGGER.warn("Level-Up Choice fehlgeschlagen für {} ({})", levelUpViewer, choice.reason());
-                        results.fail(commandId, "levelup_choice", levelUpViewer, choice.reason(), choice.message());
-                    }
-                } else {
-                    results.fail(commandId, "levelup_choice", levelUpViewer, "invalid_choice", "Bitte !upgrade 1, 2 oder 3.");
-                    ChaosMod.LOGGER.warn("levelup_choice command missing viewer_name or invalid choice ({})", choiceId);
-                }
-                break;
-
-            case "award_xp":
-                String xpViewer = data.has("viewer_name") ? data.get("viewer_name").getAsString() : null;
-                int xpAmount = data.has("amount") ? data.get("amount").getAsInt() : 100;
-                String xpSource = data.has("source") ? data.get("source").getAsString() : "test";
-
-                if (xpViewer != null) {
-                    // Finde Worker via ViewerName
-                    NPCManager npcManager = NPCManager.getInstance();
-                    WorkerNPC worker = npcManager.getAllWorkers().stream()
-                        .filter(w -> w.getViewerName().equalsIgnoreCase(xpViewer))
-                        .findFirst()
-                        .orElse(null);
-
-                    if (worker != null) {
-                        com.chaosstream.npc.stats.XPManager.getInstance().awardXP(worker.getUuid(), xpAmount, xpSource);
-                        ChaosMod.LOGGER.debug("Awarded {} XP to {} (Source: {})", xpAmount, xpViewer, xpSource);
-                    } else {
-                        ChaosMod.LOGGER.warn("Worker {} not found for XP award", xpViewer);
-                    }
-                } else {
-                    ChaosMod.LOGGER.warn("award_xp command missing viewer_name");
-                }
-                break;
-
-            case "reset_chaos":
-                chaosManager.reset();
-                ChaosMod.LOGGER.info("Chaos level reset");
-                break;
-
-            case "get_chaos":
-                ChaosMod.LOGGER.info("Current chaos level: {} (Total: {})",
-                    chaosManager.getChaosLevel(), chaosManager.getTotalChaos());
-                break;
-
-            // === CHAOS CHECK SYSTEM ===
-            case "trigger_chaos_check":
-                // Manueller Chaos-Check Trigger (für Testing)
-                String testMode = data.has("mode") ? data.get("mode").getAsString() : "normal";
-                if (ChaosMod.getServer() != null) {
-                    ChaosCheckManager.getInstance().forceCheckWithTestStats(ChaosMod.getServer(), testMode);
-                    ChaosMod.LOGGER.debug("Chaos-Check manuell getriggert (Modus: {})", testMode);
-                } else {
-                    ChaosMod.LOGGER.warn("Server nicht verfügbar für Chaos-Check!");
-                }
-                break;
-
-            // Trolling Commands
-            case "spawn_tnt":
-                String tntPlayer = data.has("player") ? data.get("player").getAsString() : null;
-                int tntCount = data.has("count") ? data.get("count").getAsInt() : 3;
-                int fuseTicks = data.has("fuse") ? data.get("fuse").getAsInt() : 80;
-                spawnHandler.queueTNTSpawn(tntPlayer, tntCount, fuseTicks);
-                ChaosMod.LOGGER.debug("Queued TNT spawn (count: {}) for player: {}", tntCount, tntPlayer);
-                break;
-
-            case "random_teleport":
-                String teleportPlayer = data.has("player") ? data.get("player").getAsString() : null;
-                int teleportRadius = data.has("radius") ? data.get("radius").getAsInt() : 150;
-                spawnHandler.queueRandomTeleport(teleportPlayer, teleportRadius);
-                ChaosMod.LOGGER.debug("Queued random teleport (radius: {}) for player: {}", teleportRadius, teleportPlayer);
-                break;
-
-            case "change_weather":
-                String weatherType = data.has("type") ? data.get("type").getAsString() : "thunder";
-                spawnHandler.queueWeatherChange(weatherType);
-                ChaosMod.LOGGER.debug("Queued weather change to: {}", weatherType);
-                break;
-
-            case "spawn_lightning":
-                String lightningPlayer = data.has("player") ? data.get("player").getAsString() : null;
-                spawnHandler.queueLightningStrike(lightningPlayer);
-                ChaosMod.LOGGER.debug("Queued lightning strike for player: {}", lightningPlayer);
-                break;
-
-            // Helpful Commands
-            case "spawn_helper":
-                String helperType = data.has("type") ? data.get("type").getAsString() : "iron_golem";
-                String helperPlayer = data.has("player") ? data.get("player").getAsString() : null;
-                spawnHandler.queueHelperSpawn(helperType, helperPlayer);
-                ChaosMod.LOGGER.debug("Queued {} helper spawn for player: {}", helperType, helperPlayer);
-                break;
-
-            case "give_buff":
-                String buffType = data.has("type") ? data.get("type").getAsString() : "speed";
-                String buffPlayer = data.has("player") ? data.get("player").getAsString() : null;
-                int buffDuration = data.has("duration") ? data.get("duration").getAsInt() : 60;
-                int buffAmplifier = data.has("amplifier") ? data.get("amplifier").getAsInt() : 0;
-                spawnHandler.queueBuffEffect(buffType, buffPlayer, buffDuration, buffAmplifier);
-                ChaosMod.LOGGER.debug("Queued {} buff (duration: {}s) for player: {}", buffType, buffDuration, buffPlayer);
-                break;
-
-            case "spawn_food":
-                String foodPlayer = data.has("player") ? data.get("player").getAsString() : null;
-                spawnHandler.queueFoodSpawn(foodPlayer);
-                ChaosMod.LOGGER.debug("Queued food spawn for player: {}", foodPlayer);
-                break;
-
-            case "heal_player":
-                String healPlayer = data.has("player") ? data.get("player").getAsString() : null;
-                spawnHandler.queueHealPlayer(healPlayer);
-                ChaosMod.LOGGER.debug("Queued heal for player: {}", healPlayer);
-                break;
-
-            // ===== VIEWER EVENT COMMANDS =====
-            case "viewer_revive":
-                String reviveViewerName = data.has("viewer_name") ? data.get("viewer_name").getAsString() : "Anonym";
-                String reviveNpcName = data.has("npc_name") && !data.get("npc_name").isJsonNull()
-                        ? data.get("npc_name").getAsString() : null;
-                if (reviveNpcName != null) {
-                    spawnHandler.queueViewerRevive(reviveViewerName, reviveNpcName, commandId);
-                    ChaosMod.LOGGER.debug("Queued viewer revive: {} -> {}", reviveViewerName, reviveNpcName);
-                } else {
-                    ChaosMod.LOGGER.warn("viewer_revive command missing npc_name!");
-                    results.fail(commandId, "viewer_revive", reviveViewerName, "missing_npc_name",
-                        "Bitte NPC-Namen angeben: !revive <name>");
-                }
-                break;
-
-            case "viewer_surprise":
-                String surpriseViewerName = data.has("viewer_name") ? data.get("viewer_name").getAsString() : "Anonym";
-                spawnHandler.queueSurpriseEvent(surpriseViewerName, commandId);
-                ChaosMod.LOGGER.debug("Queued viewer surprise: {}", surpriseViewerName);
-                break;
-
-            case "stream_event":
-                if (!ChaosSettingsManager.getInstance().isAutoDropEnabled()
-                        || ChaosSettingsManager.getInstance().isPaused()) {
-                    ChaosMod.LOGGER.debug("AutoDrop deaktiviert - ignoriere stream_event");
-                    break;
-                }
-                String eventType = data.has("event_type") ? data.get("event_type").getAsString() : "Event";
-                spawnHandler.queueSurpriseEvent(eventType);
-                ChaosMod.LOGGER.debug("AutoDrop ausgeloest durch Event: {}", eventType);
-                break;
-
-            case "viewer_support":
-                String supportViewerName = data.has("viewer_name") ? data.get("viewer_name").getAsString() : "Anonym";
-                spawnHandler.queueSupportGolem(supportViewerName, commandId);
-                ChaosMod.LOGGER.debug("Queued viewer support golem: {}", supportViewerName);
-                break;
-
-            case "viewer_push":
-                String pushViewerName = data.has("viewer_name") ? data.get("viewer_name").getAsString() : "Anonym";
-                // Leerer Name = eigener NPC (Visualizer-Doku "!push" ohne Argument)
-                String pushNpcName = data.has("npc_name") && !data.get("npc_name").isJsonNull()
-                        ? data.get("npc_name").getAsString() : pushViewerName;
-                if (pushNpcName != null) {
-                    spawnHandler.queuePushBoost(pushViewerName, pushNpcName, commandId);
-                    ChaosMod.LOGGER.debug("Queued viewer push: {} -> {}", pushViewerName, pushNpcName);
-                } else {
-                    ChaosMod.LOGGER.warn("viewer_push command missing npc_name!");
-                }
-                break;
-
-            case "expedition_volunteer":
-                String expeditionViewerName = data.has("viewer_name") ? data.get("viewer_name").getAsString() : null;
-                if (expeditionViewerName != null) {
-                    spawnHandler.queueExpeditionVolunteer(expeditionViewerName, commandId);
-                    ChaosMod.LOGGER.debug("Queued expedition volunteer: {}", expeditionViewerName);
-                } else {
-                    ChaosMod.LOGGER.warn("expedition_volunteer command missing viewer_name!");
-                }
-                break;
-
-            default:
-                ChaosMod.LOGGER.warn("Unknown command: {}", command);
-                break;
+        // MP9: die Commands selbst stehen in com.chaosstream.command
+        if (!ViewerCommandRegistry.get().execute(command, CommandCall.of(data))) {
+            ChaosMod.LOGGER.warn("Unknown command: {}", command);
         }
     }
 }

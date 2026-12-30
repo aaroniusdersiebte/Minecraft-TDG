@@ -1,5 +1,6 @@
 package com.chaosstream.npc.stats;
 
+import com.chaosstream.GameContext;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
 import com.google.gson.Gson;
@@ -15,6 +16,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 
 /**
  * Singleton Manager für XP-Tracking und Level-Up-System
@@ -28,9 +30,13 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class XPManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("chaosstream-xp");
-    private static XPManager instance;
 
-    private final Map<UUID, PendingLevelUp> pendingLevelUps = new ConcurrentHashMap<>();
+    /**
+     * Warteschlange offener Level-Ups pro Worker (ältestes vorne).
+     * Nur das vorderste wird exportiert/angekündigt und hat einen laufenden Timeout;
+     * weitere Stufen warten dahinter, statt das offene Level-Up zu überschreiben (MB1).
+     */
+    private final Map<UUID, Deque<PendingLevelUp>> pendingLevelUps = new ConcurrentHashMap<>();
     private final Random random = new Random();
 
     private static final String PENDING_LEVELUPS_FILE = "pending-levelups.json";
@@ -46,10 +52,7 @@ public class XPManager {
     }
 
     public static XPManager getInstance() {
-        if (instance == null) {
-            instance = new XPManager();
-        }
-        return instance;
+        return GameContext.get(XPManager.class, XPManager::new);
     }
 
     // ==================== XP-VERGABE ====================
@@ -63,10 +66,7 @@ public class XPManager {
      */
     public void awardXP(UUID workerUUID, int amount, String source) {
         NPCManager npcManager = NPCManager.getInstance();
-        WorkerNPC worker = npcManager.getAllWorkers().stream()
-            .filter(w -> w.getUuid().equals(workerUUID))
-            .findFirst()
-            .orElse(null);
+        WorkerNPC worker = npcManager.getWorkerByUUID(workerUUID);
 
         if (worker == null) {
             LOGGER.warn("Worker mit UUID {} nicht gefunden für XP-Award ({} XP von {})", workerUUID, amount, source);
@@ -78,18 +78,28 @@ public class XPManager {
             return;
         }
 
+        // Verfallene Level-Ups aufräumen (lazy - cleanupExpiredLevelUps hat keinen Tick-Hook)
+        cleanupExpiredLevelUps();
+
         // XP hinzufügen
         worker.addXP(amount);
         LOGGER.debug("Worker {} erhielt {} XP von {} (Total: {}/{})",
             worker.getViewerName(), amount, source, worker.getXP(), worker.getXPForNextLevel());
 
         // Prüfe auf Level-Up (kann mehrfach triggern wenn genug XP)
+        int levelBefore = worker.getLevel();
         while (worker.getXP() >= worker.getXPForNextLevel()) {
             triggerLevelUp(worker);
         }
 
-        // Speichere NPCs nach XP-Änderung
-        npcManager.saveNPCs();
+        // Kamera-Moment nur für das End-Level, nicht pro Zwischenstufe
+        if (worker.getLevel() > levelBefore) {
+            com.chaosstream.util.CameraMoment.levelUp(
+                npcManager.getEntityByWorkerUUID(workerUUID), worker.getViewerName(), worker.getLevel());
+        }
+
+        // Nur als dirty markieren - Voll-Save bei jedem XP-Gewinn war ein Performance-Hotspot
+        npcManager.markDirty();
     }
 
     // ==================== LEVEL-UP-SYSTEM ====================
@@ -100,7 +110,7 @@ public class XPManager {
      * Erhöht Level, reduziert XP (Überschuss bleibt),
      * generiert 3 Optionen und erstellt PendingLevelUp
      */
-    private void triggerLevelUp(WorkerNPC worker) {
+    private synchronized void triggerLevelUp(WorkerNPC worker) {
         int oldLevel = worker.getLevel();
         int xpForNextLevel = worker.getXPForNextLevel();
 
@@ -113,11 +123,6 @@ public class XPManager {
         LOGGER.info("Worker {} ist jetzt Level {} (Überschuss-XP: {})",
             worker.getViewerName(), worker.getLevel(), worker.getXP());
 
-        // Prüfe ob bereits ein Pending Level-Up existiert
-        if (pendingLevelUps.containsKey(worker.getUuid())) {
-            LOGGER.warn("Worker {} hat bereits ein Pending Level-Up! Überschreibe mit neuem Level-Up.", worker.getViewerName());
-        }
-
         // Generiere 3 zufällige Optionen
         List<LevelUpOption> options = generateOptions();
 
@@ -129,7 +134,10 @@ public class XPManager {
             options
         );
 
-        pendingLevelUps.put(worker.getUuid(), pendingLevelUp);
+        // Hinten anstellen - ein offenes Level-Up wird NICHT überschrieben (Timestamp bleibt stabil,
+        // Visualizer kündigt nicht erneut an). Timeout läuft erst, wenn es nach vorne rückt.
+        Deque<PendingLevelUp> queue = pendingLevelUps.computeIfAbsent(worker.getUuid(), k -> new ConcurrentLinkedDeque<>());
+        queue.addLast(pendingLevelUp);
 
         // Sofort exportieren für Streamerbot
         exportPendingLevelUps();
@@ -137,8 +145,45 @@ public class XPManager {
         // Speichere auch pending-levelups.json
         savePendingLevelUps();
 
-        LOGGER.info("Level-Up für {} (Level {}) - warte auf Choice (Timeout: 5 Min)",
-            worker.getViewerName(), worker.getLevel());
+        LOGGER.info("Level-Up für {} (Level {}) - warte auf Choice (Timeout: 5 Min, {} offen)",
+            worker.getViewerName(), worker.getLevel(), queue.size());
+    }
+
+    /**
+     * Entfernt das vorderste Level-Up eines Workers und aktiviert das nächste
+     * (frischer Timestamp + neuer Timeout). Leere Warteschlangen werden entfernt.
+     *
+     * @param workerUUID UUID des Workers
+     */
+    private void pollFront(UUID workerUUID) {
+        Deque<PendingLevelUp> queue = pendingLevelUps.get(workerUUID);
+        if (queue == null) return;
+
+        queue.pollFirst();
+        PendingLevelUp next = queue.peekFirst();
+        if (next == null) {
+            pendingLevelUps.remove(workerUUID);
+        } else {
+            next.activate();
+            LOGGER.info("Nächstes Level-Up für {} rückt nach (Level {}, noch {} offen)",
+                next.getViewerName(), next.getNewLevel(), queue.size());
+        }
+    }
+
+    /**
+     * Sucht die Warteschlange eines Viewers (über den Namen des vordersten Level-Ups)
+     *
+     * @param viewerName Twitch-Username
+     * @return Warteschlange oder null
+     */
+    private Deque<PendingLevelUp> findQueueForViewer(String viewerName) {
+        for (Deque<PendingLevelUp> queue : pendingLevelUps.values()) {
+            PendingLevelUp front = queue.peekFirst();
+            if (front != null && front.getViewerName().equalsIgnoreCase(viewerName)) {
+                return queue;
+            }
+        }
+        return null;
     }
 
     /**
@@ -187,52 +232,73 @@ public class XPManager {
      * @return true wenn erfolgreich, false bei Fehler
      */
     public boolean processLevelUpChoice(String viewerName, int choiceId) {
-        // Finde PendingLevelUp via ViewerName
-        PendingLevelUp pendingLevelUp = pendingLevelUps.values().stream()
-            .filter(p -> p.getViewerName().equalsIgnoreCase(viewerName))
-            .findFirst()
-            .orElse(null);
+        return processLevelUpChoiceDetailed(viewerName, choiceId).success();
+    }
+
+    /**
+     * Ergebnis einer Level-Up-Wahl mit Fehlergrund für die Chat-Rückmeldung (MZ1).
+     * @param success true wenn übernommen
+     * @param reason Fehler-Code (null bei Erfolg)
+     * @param message Chat-Text ohne "@User"
+     */
+    public record ChoiceResult(boolean success, String reason, String message) {
+        static ChoiceResult fail(String reason, String message) {
+            return new ChoiceResult(false, reason, message);
+        }
+    }
+
+    /**
+     * Wie {@link #processLevelUpChoice}, liefert aber Grund + Chat-Text (MZ1).
+     *
+     * @param viewerName Twitch-Username
+     * @param choiceId Option-ID (1, 2, oder 3)
+     * @return Ergebnis mit Erfolg/Fehlergrund
+     */
+    public synchronized ChoiceResult processLevelUpChoiceDetailed(String viewerName, int choiceId) {
+        // Finde vorderstes PendingLevelUp via ViewerName (Wahl wirkt immer aufs vorderste)
+        Deque<PendingLevelUp> queue = findQueueForViewer(viewerName);
+        PendingLevelUp pendingLevelUp = queue != null ? queue.peekFirst() : null;
 
         if (pendingLevelUp == null) {
             LOGGER.warn("Kein Pending Level-Up für Viewer {} gefunden!", viewerName);
-            return false;
+            return ChoiceResult.fail("no_pending_levelup", "Du hast gerade kein offenes Level-Up.");
         }
 
-        // Prüfe ob verfallen
+        // Prüfe ob verfallen - Wahl gilt NICHT fürs nachrückende (dessen Optionen wurden noch nicht angesagt)
         if (pendingLevelUp.isExpired()) {
             LOGGER.warn("Level-Up für {} ist verfallen! Entferne...", viewerName);
-            pendingLevelUps.remove(pendingLevelUp.getWorkerUUID());
+            pollFront(pendingLevelUp.getWorkerUUID());
+            boolean hasNext = pendingLevelUps.containsKey(pendingLevelUp.getWorkerUUID());
             exportPendingLevelUps();
             savePendingLevelUps();
-            return false;
+            return ChoiceResult.fail("levelup_expired", "Dein Level-Up ist abgelaufen (5 Minuten)."
+                + (hasNext ? " Dein naechstes Upgrade wird gleich angesagt." : ""));
         }
 
         // Validiere Choice-ID
         if (choiceId < 1 || choiceId > 3) {
             LOGGER.error("Ungültige Choice-ID {} für Viewer {} (muss 1-3 sein)", choiceId, viewerName);
-            return false;
+            return ChoiceResult.fail("invalid_choice", "Bitte !upgrade 1, 2 oder 3.");
         }
 
         // Hole gewählte Option
         LevelUpOption selectedOption = pendingLevelUp.getOption(choiceId);
         if (selectedOption == null) {
             LOGGER.error("Option {} nicht gefunden für Viewer {}", choiceId, viewerName);
-            return false;
+            return ChoiceResult.fail("invalid_choice", "Option " + choiceId + " gibt es nicht.");
         }
 
         // Finde Worker
         NPCManager npcManager = NPCManager.getInstance();
-        WorkerNPC worker = npcManager.getAllWorkers().stream()
-            .filter(w -> w.getUuid().equals(pendingLevelUp.getWorkerUUID()))
-            .findFirst()
-            .orElse(null);
+        WorkerNPC worker = npcManager.getWorkerByUUID(pendingLevelUp.getWorkerUUID());
 
         if (worker == null) {
             LOGGER.error("Worker {} nicht gefunden!", viewerName);
+            // Worker existiert nicht mehr -> ganze Warteschlange verwerfen
             pendingLevelUps.remove(pendingLevelUp.getWorkerUUID());
             exportPendingLevelUps();
             savePendingLevelUps();
-            return false;
+            return ChoiceResult.fail("no_npc", "Dein NPC wurde nicht gefunden.");
         }
 
         // Wende Stat-Bonus an
@@ -242,8 +308,10 @@ public class XPManager {
             viewerName, choiceId, selectedOption.getStat().getDisplayName(),
             selectedOption.getValue(), worker.getLevel());
 
-        // Entferne Pending Level-Up
-        pendingLevelUps.remove(pendingLevelUp.getWorkerUUID());
+        // Entferne vorderstes Level-Up, nächstes rückt mit frischem Timeout nach
+        pollFront(pendingLevelUp.getWorkerUUID());
+        Deque<PendingLevelUp> remainingQueue = pendingLevelUps.get(pendingLevelUp.getWorkerUUID());
+        int remaining = remainingQueue != null ? remainingQueue.size() : 0;
 
         // Speichere NPCs (mit neuen Stats)
         npcManager.saveNPCs();
@@ -252,29 +320,37 @@ public class XPManager {
         exportPendingLevelUps();
         savePendingLevelUps();
 
-        return true;
+        return new ChoiceResult(true, null, "Upgrade " + selectedOption.getStat().name() + " +"
+            + selectedOption.getValue() + " uebernommen (Level " + worker.getLevel() + ")."
+            + (remaining > 0 ? " Noch " + remaining + " offen." : ""));
+    }
+
+    /** MG8: Offene Level-Ups verwerfen (neue Saison). */
+    public synchronized void clearPendingLevelUps() {
+        pendingLevelUps.clear();
+        exportPendingLevelUps();
+        savePendingLevelUps();
     }
 
     // ==================== TIMEOUT-MANAGEMENT ====================
 
     /**
-     * Entfernt verfallene Level-Ups
+     * Entfernt verfallene Level-Ups (nur das vorderste pro Worker hat einen laufenden Timeout).
+     * Verfällt es, rückt das nächste nach und bekommt einen frischen Timeout.
      *
-     * Sollte jede Sekunde vom Server-Tick aufgerufen werden
+     * Wird lazy aus awardXP aufgerufen; kann zusätzlich vom Server-Tick aufgerufen werden.
      */
-    public void cleanupExpiredLevelUps() {
+    public synchronized void cleanupExpiredLevelUps() {
+        if (pendingLevelUps.isEmpty()) return;
         boolean changed = false;
-        long now = System.currentTimeMillis();
 
-        Iterator<Map.Entry<UUID, PendingLevelUp>> it = pendingLevelUps.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<UUID, PendingLevelUp> entry = it.next();
-            PendingLevelUp levelUp = entry.getValue();
-
-            if (levelUp.isExpired()) {
+        for (UUID workerUUID : new ArrayList<>(pendingLevelUps.keySet())) {
+            Deque<PendingLevelUp> queue = pendingLevelUps.get(workerUUID);
+            PendingLevelUp front = queue != null ? queue.peekFirst() : null;
+            if (front != null && front.isExpired()) {
                 LOGGER.warn("Level-Up für {} verfallen! (Level {})",
-                    levelUp.getViewerName(), levelUp.getNewLevel());
-                it.remove();
+                    front.getViewerName(), front.getNewLevel());
+                pollFront(workerUUID);
                 changed = true;
             }
         }
@@ -297,14 +373,28 @@ public class XPManager {
             JsonObject root = new JsonObject();
             JsonArray levelUpsArray = new JsonArray();
 
-            for (PendingLevelUp levelUp : pendingLevelUps.values()) {
-                levelUpsArray.add(levelUp.toJson());
+            // Pro Worker nur das vorderste exportieren (stabiler Timestamp fürs Visualizer-Dedupe),
+            // plus queued_count und die wartenden Level-Ups (Persistenz über Server-Restarts)
+            for (Deque<PendingLevelUp> queue : pendingLevelUps.values()) {
+                List<PendingLevelUp> entries = new ArrayList<>(queue);
+                if (entries.isEmpty()) continue;
+
+                JsonObject frontJson = entries.get(0).toJson();
+                frontJson.addProperty("queued_count", entries.size());
+
+                JsonArray queuedArray = new JsonArray();
+                for (int i = 1; i < entries.size(); i++) {
+                    queuedArray.add(entries.get(i).toJson());
+                }
+                frontJson.add("queued_levelups", queuedArray);
+
+                levelUpsArray.add(frontJson);
             }
 
             root.add("pending_levelups", levelUpsArray);
 
             File file = new File(PENDING_LEVELUPS_FILE);
-            try (FileWriter writer = new FileWriter(file)) {
+            try (java.io.Writer writer = com.chaosstream.util.DataFiles.atomicWriter(file)) {
                 GSON.toJson(root, writer);
             }
 
@@ -335,7 +425,7 @@ public class XPManager {
             return;
         }
 
-        try (FileReader reader = new FileReader(file)) {
+        try (java.io.Reader reader = com.chaosstream.util.DataFiles.reader(file)) {
             JsonObject root = GSON.fromJson(reader, JsonObject.class);
             JsonArray levelUpsArray = root.getAsJsonArray("pending_levelups");
 
@@ -344,23 +434,38 @@ public class XPManager {
             int loaded = 0;
             int expired = 0;
 
+            // Abwärtskompatibel: altes Format = ein Eintrag pro Worker ohne queued_levelups
             for (int i = 0; i < levelUpsArray.size(); i++) {
                 JsonObject levelUpJson = levelUpsArray.get(i).getAsJsonObject();
-                PendingLevelUp levelUp = PendingLevelUp.fromJson(levelUpJson);
+                PendingLevelUp front = PendingLevelUp.fromJson(levelUpJson);
+                Deque<PendingLevelUp> queue = pendingLevelUps.computeIfAbsent(
+                    front.getWorkerUUID(), k -> new ConcurrentLinkedDeque<>());
+                queue.addLast(front);
 
-                // Prüfe ob bereits verfallen
-                if (levelUp.isExpired()) {
-                    LOGGER.warn("Level-Up für {} beim Laden bereits verfallen - überspringe",
-                        levelUp.getViewerName());
-                    expired++;
-                    continue;
+                if (levelUpJson.has("queued_levelups") && levelUpJson.get("queued_levelups").isJsonArray()) {
+                    JsonArray queuedArray = levelUpJson.getAsJsonArray("queued_levelups");
+                    for (int j = 0; j < queuedArray.size(); j++) {
+                        queue.addLast(PendingLevelUp.fromJson(queuedArray.get(j).getAsJsonObject()));
+                    }
                 }
+            }
 
-                pendingLevelUps.put(levelUp.getWorkerUUID(), levelUp);
-                loaded++;
-
-                LOGGER.info("Pending Level-Up geladen: {} (Level {}, {} Sekunden verbleibend)",
-                    levelUp.getViewerName(), levelUp.getNewLevel(), levelUp.getRemainingSeconds());
+            // Verfallene vorderste entfernen, nächstes rückt mit frischem Timeout nach
+            for (UUID workerUUID : new ArrayList<>(pendingLevelUps.keySet())) {
+                Deque<PendingLevelUp> queue = pendingLevelUps.get(workerUUID);
+                while (queue != null && !queue.isEmpty() && queue.peekFirst().isExpired()) {
+                    LOGGER.warn("Level-Up für {} beim Laden bereits verfallen - überspringe",
+                        queue.peekFirst().getViewerName());
+                    expired++;
+                    pollFront(workerUUID);
+                    queue = pendingLevelUps.get(workerUUID);
+                }
+                if (queue != null && !queue.isEmpty()) {
+                    PendingLevelUp front = queue.peekFirst();
+                    loaded += queue.size();
+                    LOGGER.info("Pending Level-Up geladen: {} (Level {}, {} Sekunden verbleibend, {} offen)",
+                        front.getViewerName(), front.getNewLevel(), front.getRemainingSeconds(), queue.size());
+                }
             }
 
             LOGGER.info("Pending Level-Ups geladen: {} aktiv, {} verfallen", loaded, expired);
@@ -375,19 +480,33 @@ public class XPManager {
     }
 
     /**
-     * Gibt alle pending Level-Ups zurück (für Debugging/Stats)
+     * Gibt die vordersten (aktiven) pending Level-Ups aller Worker zurück (für Debugging/Stats)
      */
     public Collection<PendingLevelUp> getPendingLevelUps() {
-        return pendingLevelUps.values();
+        List<PendingLevelUp> fronts = new ArrayList<>();
+        for (Deque<PendingLevelUp> queue : pendingLevelUps.values()) {
+            PendingLevelUp front = queue.peekFirst();
+            if (front != null) fronts.add(front);
+        }
+        return fronts;
     }
 
     /**
-     * Gibt Pending Level-Up für Viewer zurück (null wenn keiner)
+     * Gibt das vorderste Pending Level-Up für Viewer zurück (null wenn keiner)
      */
     public PendingLevelUp getPendingLevelUpForViewer(String viewerName) {
-        return pendingLevelUps.values().stream()
-            .filter(p -> p.getViewerName().equalsIgnoreCase(viewerName))
-            .findFirst()
-            .orElse(null);
+        Deque<PendingLevelUp> queue = findQueueForViewer(viewerName);
+        return queue != null ? queue.peekFirst() : null;
+    }
+
+    /**
+     * Anzahl offener Level-Ups eines Viewers (inkl. des vordersten)
+     *
+     * @param viewerName Twitch-Username
+     * @return Anzahl (0 wenn keine)
+     */
+    public int getQueuedCountForViewer(String viewerName) {
+        Deque<PendingLevelUp> queue = findQueueForViewer(viewerName);
+        return queue != null ? queue.size() : 0;
     }
 }

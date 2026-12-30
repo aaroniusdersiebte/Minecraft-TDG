@@ -1,5 +1,6 @@
 package com.chaosstream.viewer;
 
+import com.chaosstream.GameContext;
 import com.chaosstream.ChaosMod;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
@@ -28,7 +29,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class BoostManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("chaosstream-boost");
-    private static BoostManager instance;
 
     // 1 Minecraft-Tag = 24000 Ticks = 20 Minuten real
     private static final int BOOST_DURATION_TICKS = 24000;
@@ -55,10 +55,7 @@ public class BoostManager {
     private BoostManager() {}
 
     public static BoostManager getInstance() {
-        if (instance == null) {
-            instance = new BoostManager();
-        }
-        return instance;
+        return GameContext.get(BoostManager.class, BoostManager::new);
     }
 
     /**
@@ -116,7 +113,7 @@ public class BoostManager {
             30, 0.5, 1.0, 0.5, 0.1);
 
         // Sound
-        world.playSound(null, pos, SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.PLAYERS, 1.0f, 1.5f);
+        world.playSound(null, pos, SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.PLAYERS, com.chaosstream.util.SoundMix.v(1.0f), 1.5f);
 
         // Registriere Boost
         long expireTick = server.getTicks() + BOOST_DURATION_TICKS;

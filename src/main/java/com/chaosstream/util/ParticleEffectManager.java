@@ -1,5 +1,6 @@
 package com.chaosstream.util;
 
+import com.chaosstream.GameContext;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
 import com.chaosstream.npc.entity.CustomWorkerEntity;
@@ -14,15 +15,11 @@ import java.util.UUID;
  * Ersetzt das leuchtende X-Ray (Glowing) durch dezentere Partikel
  */
 public class ParticleEffectManager {
-    private static ParticleEffectManager instance;
 
     private ParticleEffectManager() {}
 
     public static ParticleEffectManager getInstance() {
-        if (instance == null) {
-            instance = new ParticleEffectManager();
-        }
-        return instance;
+        return GameContext.get(ParticleEffectManager.class, ParticleEffectManager::new);
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.chaosstream.npc.stats;
 
+import com.chaosstream.GameContext;
 import com.chaosstream.npc.entity.CustomWorkerEntity;
 import net.minecraft.entity.attribute.EntityAttributeInstance;
 import net.minecraft.entity.attribute.EntityAttributes;
@@ -18,16 +19,12 @@ import org.slf4j.LoggerFactory;
  */
 public class StatApplicationManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("chaosstream-stats");
-    private static StatApplicationManager instance;
 
     private StatApplicationManager() {
     }
 
     public static StatApplicationManager getInstance() {
-        if (instance == null) {
-            instance = new StatApplicationManager();
-        }
-        return instance;
+        return GameContext.get(StatApplicationManager.class, StatApplicationManager::new);
     }
 
     // ==================== ATTRIBUTE-MODIFIERS ====================
@@ -35,55 +32,42 @@ public class StatApplicationManager {
     /**
      * Wendet Attribute-Modifiers auf Worker an (HP, Movement Speed, Armor, Attack Speed)
      *
-     * Wird beim Spawn/Reaktivierung aufgerufen
+     * Wird beim Spawn/Reaktivierung/Klassenwechsel aufgerufen
+     *
+     * @param npcClass Klasse für klassen-basierte Basis-HP (40 + baseHP → 60-70 HP)
      */
-    public void applyAttributeModifiers(CustomWorkerEntity worker, StatContainer stats) {
+    public void applyAttributeModifiers(CustomWorkerEntity worker, com.chaosstream.npc.NPCClass npcClass, StatContainer stats) {
         if (worker == null || stats == null) return;
 
-        // HP (Vitality): +1 HP pro Punkt
+        // HP: Klassen-Basis (40 + baseHP der Klasse, z.B. Healer 70, Miner 60) + Vitality-Bonus (+1/Punkt)
+        // FIX: NPCClass.baseHP wurde vorher nie angewendet - alle NPCs hatten pauschal 60 HP
         int vitalityBonus = stats.getStat(NPCStat.VITALITY);
-        if (vitalityBonus > 0) {
-            EntityAttributeInstance maxHealth = worker.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH);
-            if (maxHealth != null) {
-                double baseHealth = maxHealth.getBaseValue();
-                maxHealth.setBaseValue(baseHealth + vitalityBonus);
-                worker.setHealth(worker.getMaxHealth());  // Heile zu voller HP
-                LOGGER.debug("Applied HP bonus: +{} HP (Total: {})", vitalityBonus, worker.getMaxHealth());
-            }
+        EntityAttributeInstance maxHealth = worker.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH);
+        if (maxHealth != null) {
+            double classBaseHP = 40.0 + (npcClass != null ? npcClass.getBaseHP() : 20.0);
+            maxHealth.setBaseValue(classBaseHP + vitalityBonus);
+            worker.setHealth(worker.getMaxHealth());  // Heile zu voller HP
+            LOGGER.debug("Applied HP: {} (Klasse: {}, Vitality: +{})", worker.getMaxHealth(),
+                npcClass != null ? npcClass.name() : "?", vitalityBonus);
         }
 
-        // Movement Speed: +1% pro Punkt
+        // Movement Speed: +1% pro Punkt (immer vom Basiswert aus, damit wiederholtes Anwenden nicht stapelt)
         int moveBonus = stats.getStat(NPCStat.MOVEMENT_SPEED);
-        if (moveBonus > 0) {
-            EntityAttributeInstance moveSpeed = worker.getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED);
-            if (moveSpeed != null) {
-                double baseSpeed = moveSpeed.getBaseValue();
-                moveSpeed.setBaseValue(baseSpeed * (1.0 + moveBonus * 0.01));
-                LOGGER.debug("Applied Movement Speed bonus: +{}% (Multiplier: {})", moveBonus, 1.0 + moveBonus * 0.01);
-            }
+        EntityAttributeInstance moveSpeed = worker.getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED);
+        if (moveSpeed != null) {
+            moveSpeed.setBaseValue(0.3 * (1.0 + moveBonus * 0.01));
         }
 
-        // Defense (Armor): +1 Armor pro Punkt (max 75 bei Cap)
-        int defenseBonus = stats.getStat(NPCStat.DEFENSE);
-        if (defenseBonus > 0) {
-            EntityAttributeInstance armor = worker.getAttributeInstance(EntityAttributes.GENERIC_ARMOR);
-            if (armor != null) {
-                // 1 Armor-Point = ~4% Damage-Reduction
-                // 20 Armor = ~50% Reduction, 75 Armor = ~75% Reduction
-                armor.setBaseValue(defenseBonus);
-                LOGGER.debug("Applied Armor bonus: {} Armor (~{}% Reduction)", defenseBonus, (int)(defenseBonus * 4));
-            }
+        // Defense (Armor): +1 Armor pro Punkt (max 75 bei Cap), 1 Armor-Point = ~4% Damage-Reduction
+        EntityAttributeInstance armor = worker.getAttributeInstance(EntityAttributes.GENERIC_ARMOR);
+        if (armor != null) {
+            armor.setBaseValue(stats.getStat(NPCStat.DEFENSE));
         }
 
         // Dexterity (Attack Speed): +5% Attack Speed pro Punkt
-        int dexBonus = stats.getStat(NPCStat.DEXTERITY);
-        if (dexBonus > 0) {
-            EntityAttributeInstance attackSpeed = worker.getAttributeInstance(EntityAttributes.GENERIC_ATTACK_SPEED);
-            if (attackSpeed != null) {
-                double baseAttackSpeed = 4.0; // Minecraft-Standard
-                attackSpeed.setBaseValue(baseAttackSpeed * (1.0 + dexBonus * 0.05));
-                LOGGER.debug("Applied Attack Speed bonus: +{}% (Multiplier: {})", dexBonus * 5, 1.0 + dexBonus * 0.05);
-            }
+        EntityAttributeInstance attackSpeed = worker.getAttributeInstance(EntityAttributes.GENERIC_ATTACK_SPEED);
+        if (attackSpeed != null) {
+            attackSpeed.setBaseValue(4.0 * (1.0 + stats.getStat(NPCStat.DEXTERITY) * 0.05));
         }
     }
 

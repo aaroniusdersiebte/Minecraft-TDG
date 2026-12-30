@@ -15,7 +15,6 @@ public class ChaosSettingsManager {
     private static final String SETTINGS_FILE = "chaos-settings.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
-    private static ChaosSettingsManager instance;
 
     private boolean wavesEnabled = true;
     private boolean speedModeEnabled = false;
@@ -25,16 +24,18 @@ public class ChaosSettingsManager {
     private boolean paused = false;
     // Gesamt-Cap an Viewer-NPCs (MZ6), weitere !spawn landen in der Warteschlange
     private int maxActiveNpcs = 40;
+    // Show-Einstellungen (MO2/MO4/MO5)
+    private float soundVolume = 1.0f;          // Faktor 0.0–1.0 für alle Mod-Sounds
+    private boolean ambientPortalSound = true; // Portal-Ambient an Spawn-Markern
+    private String particleQuality = "high";   // low | medium | high
+    private boolean eventTickerActionbar = false;
 
     private ChaosSettingsManager() {
         load();
     }
 
     public static ChaosSettingsManager getInstance() {
-        if (instance == null) {
-            instance = new ChaosSettingsManager();
-        }
-        return instance;
+        return GameContext.get(ChaosSettingsManager.class, ChaosSettingsManager::new);
     }
 
     public boolean isWavesEnabled() {
@@ -81,6 +82,53 @@ public class ChaosSettingsManager {
         return maxActiveNpcs;
     }
 
+    public float getSoundVolume() {
+        return soundVolume;
+    }
+
+    public void setSoundVolume(float volume) {
+        this.soundVolume = Math.max(0f, Math.min(1f, volume));
+        save();
+        LOGGER.info("Sound-Lautstärke: {}%", Math.round(this.soundVolume * 100));
+    }
+
+    public boolean isAmbientPortalSound() {
+        return ambientPortalSound;
+    }
+
+    public void setAmbientPortalSound(boolean enabled) {
+        this.ambientPortalSound = enabled;
+        save();
+        LOGGER.info("Portal-Ambient-Sound: {}", enabled ? "AN" : "AUS");
+    }
+
+    public String getParticleQuality() {
+        return particleQuality;
+    }
+
+    /** @param quality low | medium | high (ungültige Werte → high) */
+    public void setParticleQuality(String quality) {
+        this.particleQuality = normalizeQuality(quality);
+        save();
+        LOGGER.info("Partikel-Qualität: {}", this.particleQuality);
+    }
+
+    public boolean isEventTickerActionbar() {
+        return eventTickerActionbar;
+    }
+
+    public void setEventTickerActionbar(boolean enabled) {
+        this.eventTickerActionbar = enabled;
+        save();
+        LOGGER.info("Event-Ticker-Actionbar: {}", enabled ? "AN" : "AUS");
+    }
+
+    private static String normalizeQuality(String quality) {
+        if (quality == null) return "high";
+        String q = quality.trim().toLowerCase();
+        return (q.equals("low") || q.equals("medium")) ? q : "high";
+    }
+
     public double getSpeedBaseline() {
         return speedBaseline;
     }
@@ -100,6 +148,10 @@ public class ChaosSettingsManager {
             root.addProperty("auto_drop_enabled", autoDropEnabled);
             root.addProperty("paused", paused);
             root.addProperty("max_active_npcs", maxActiveNpcs);
+            root.addProperty("sound_volume", soundVolume);
+            root.addProperty("ambient_portal_sound", ambientPortalSound);
+            root.addProperty("particle_quality", particleQuality);
+            root.addProperty("event_ticker_actionbar", eventTickerActionbar);
             try (java.io.Writer writer = com.chaosstream.util.DataFiles.atomicWriter(SETTINGS_FILE)) {
                 GSON.toJson(root, writer);
             }
@@ -130,6 +182,18 @@ public class ChaosSettingsManager {
             }
             if (root != null && root.has("max_active_npcs")) {
                 maxActiveNpcs = Math.max(1, root.get("max_active_npcs").getAsInt());
+            }
+            if (root != null && root.has("sound_volume")) {
+                soundVolume = Math.max(0f, Math.min(1f, root.get("sound_volume").getAsFloat()));
+            }
+            if (root != null && root.has("ambient_portal_sound")) {
+                ambientPortalSound = root.get("ambient_portal_sound").getAsBoolean();
+            }
+            if (root != null && root.has("particle_quality")) {
+                particleQuality = normalizeQuality(root.get("particle_quality").getAsString());
+            }
+            if (root != null && root.has("event_ticker_actionbar")) {
+                eventTickerActionbar = root.get("event_ticker_actionbar").getAsBoolean();
             }
             LOGGER.info("Chaos-Settings geladen: waves={}, speedMode={}, autoDrop={}", wavesEnabled, speedModeEnabled, autoDropEnabled);
         } catch (Exception e) {

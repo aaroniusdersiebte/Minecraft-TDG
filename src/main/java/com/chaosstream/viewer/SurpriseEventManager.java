@@ -1,5 +1,6 @@
 package com.chaosstream.viewer;
 
+import com.chaosstream.GameContext;
 import com.chaosstream.ChaosMod;
 import com.chaosstream.economy.ResourceManager;
 import com.chaosstream.economy.ResourceType;
@@ -35,7 +36,6 @@ import java.util.*;
  */
 public class SurpriseEventManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("chaosstream-surprise");
-    private static SurpriseEventManager instance;
     private static final Random RANDOM = new Random();
 
     // Animation-Dauer in Ticks (3 Sekunden)
@@ -83,10 +83,7 @@ public class SurpriseEventManager {
     private SurpriseEventManager() {}
 
     public static SurpriseEventManager getInstance() {
-        if (instance == null) {
-            instance = new SurpriseEventManager();
-        }
-        return instance;
+        return GameContext.get(SurpriseEventManager.class, SurpriseEventManager::new);
     }
 
     /**
@@ -212,7 +209,7 @@ public class SurpriseEventManager {
             30, 1.0, 1.0, 1.0, 0.1);
 
         // Sound
-        world.playSound(null, pos, SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.PLAYERS, 1.0f, 1.0f);
+        world.playSound(null, pos, SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.PLAYERS, com.chaosstream.util.SoundMix.v(1.0f), 1.0f);
 
         LOGGER.info("Surprise Resources: +{} {}", amount, randomType.name());
 
@@ -238,7 +235,12 @@ public class SurpriseEventManager {
                 if (mob instanceof HostileEntity hostile) {
                     hostile.refreshPositionAndAngles(spawnPos, RANDOM.nextFloat() * 360, 0);
                     hostile.initialize(world, world.getLocalDifficulty(spawnPos), SpawnReason.COMMAND, null, null);
+
+                    // TD-Goals: greifen Worker/Spieler an (vorher: reine Vanilla-KI die NPCs ignorierte)
+                    com.chaosstream.SpawnUtils.addTowerDefenseGoals(hostile);
+
                     world.spawnEntity(hostile);
+                    com.chaosstream.NightLogSummary.countSpawn();
 
                     // Spawn-Partikel
                     world.spawnParticles(ParticleTypes.SMOKE,
@@ -251,7 +253,7 @@ public class SurpriseEventManager {
         }
 
         // Sound: Raid-Horn
-        world.playSound(null, playerPos, SoundEvents.EVENT_RAID_HORN.value(), SoundCategory.HOSTILE, 1.0f, 1.2f);
+        world.playSound(null, playerPos, SoundEvents.EVENT_RAID_HORN.value(), SoundCategory.HOSTILE, com.chaosstream.util.SoundMix.v(1.0f), 1.2f);
 
         LOGGER.info("Surprise Mob-Wave: {} Mobs gespawnt", mobCount);
     }
@@ -271,7 +273,7 @@ public class SurpriseEventManager {
         world.spawnParticles(ParticleTypes.FLAME,
             tntPos.getX() + 0.5, tntPos.getY() + 0.5, tntPos.getZ() + 0.5,
             20, 0.5, 0.5, 0.5, 0.1);
-        world.playSound(null, tntPos, SoundEvents.ENTITY_TNT_PRIMED, SoundCategory.BLOCKS, 1.0f, 1.0f);
+        world.playSound(null, tntPos, SoundEvents.ENTITY_TNT_PRIMED, SoundCategory.BLOCKS, com.chaosstream.util.SoundMix.v(1.0f), 1.0f);
 
         LOGGER.info("Surprise TNT gespawnt bei {}", tntPos);
     }
@@ -300,7 +302,7 @@ public class SurpriseEventManager {
         world.spawnParticles(ParticleTypes.END_ROD,
             chestPos.getX() + 0.5, chestPos.getY() + 1.0, chestPos.getZ() + 0.5,
             30, 0.5, 1.0, 0.5, 0.1);
-        world.playSound(null, chestPos, SoundEvents.BLOCK_ENDER_CHEST_OPEN, SoundCategory.BLOCKS, 1.0f, 1.0f);
+        world.playSound(null, chestPos, SoundEvents.BLOCK_ENDER_CHEST_OPEN, SoundCategory.BLOCKS, com.chaosstream.util.SoundMix.v(1.0f), 1.0f);
 
         LOGGER.info("Surprise Lootbox gespawnt bei {}", chestPos);
     }
@@ -403,7 +405,7 @@ public class SurpriseEventManager {
             50, 0.5, 1.0, 0.5, 0.5);
 
         // Sound
-        world.playSound(null, playerPos, SoundEvents.ENTITY_ENDERMAN_TELEPORT, SoundCategory.PLAYERS, 1.0f, 1.0f);
+        world.playSound(null, playerPos, SoundEvents.ENTITY_ENDERMAN_TELEPORT, SoundCategory.PLAYERS, com.chaosstream.util.SoundMix.v(1.0f), 1.0f);
 
         // Teleport
         player.teleport(newX + 0.5, newY, newZ + 0.5);
@@ -414,7 +416,7 @@ public class SurpriseEventManager {
             50, 0.5, 1.0, 0.5, 0.5);
 
         // Sound am neuen Standort
-        world.playSound(null, new BlockPos(newX, newY, newZ), SoundEvents.ENTITY_ENDERMAN_TELEPORT, SoundCategory.PLAYERS, 1.0f, 1.2f);
+        world.playSound(null, new BlockPos(newX, newY, newZ), SoundEvents.ENTITY_ENDERMAN_TELEPORT, SoundCategory.PLAYERS, com.chaosstream.util.SoundMix.v(1.0f), 1.2f);
 
         LOGGER.info("Surprise Teleport: {} Blöcke zu {},{},{}", distance, newX, newY, newZ);
 
@@ -435,7 +437,7 @@ public class SurpriseEventManager {
             30, 0.5, 1.0, 0.5, 0.05);
 
         // Sound
-        world.playSound(null, player.getBlockPos(), SoundEvents.ENTITY_ELDER_GUARDIAN_CURSE, SoundCategory.PLAYERS, 0.5f, 0.5f);
+        world.playSound(null, player.getBlockPos(), SoundEvents.ENTITY_ELDER_GUARDIAN_CURSE, SoundCategory.PLAYERS, com.chaosstream.util.SoundMix.v(0.5f), 0.5f);
 
         LOGGER.info("Surprise Slowness: 10s Slowness II auf Spieler");
     }
@@ -454,7 +456,7 @@ public class SurpriseEventManager {
             40, 0.8, 0.5, 0.8, 0.02);
 
         // Sound (unheimlich)
-        world.playSound(null, player.getBlockPos(), SoundEvents.AMBIENT_CAVE.value(), SoundCategory.PLAYERS, 1.0f, 0.5f);
+        world.playSound(null, player.getBlockPos(), SoundEvents.AMBIENT_CAVE.value(), SoundCategory.PLAYERS, com.chaosstream.util.SoundMix.v(1.0f), 0.5f);
 
         LOGGER.info("Surprise Blindness: 5s Blindness auf Spieler");
     }

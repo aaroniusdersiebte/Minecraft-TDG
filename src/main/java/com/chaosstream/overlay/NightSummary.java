@@ -160,4 +160,16 @@ public final class NightSummary {
     public static boolean isRecording() {
         return recording;
     }
+
+    /** MP9: Zustand des letzten Serverlaufs verwerfen. */
+    public static void reset() {
+        recording = false;
+        KILLS.set(0);
+        NPC_DEATHS.set(0);
+        REVIVES.set(0);
+        killsAtStart.clear();
+        chaosAtStart = 0;
+        coreHpAtStart = 0;
+        lastSummary = null;
+    }
 }

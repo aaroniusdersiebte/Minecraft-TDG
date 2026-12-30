@@ -52,7 +52,6 @@ public class TickRateManager {
         "§c§l⚡ CHAOS"
     };
 
-    private static TickRateManager instance;
 
     private boolean enabled = false;
     private int currentLevel = 4; // Startet auf Normal
@@ -61,10 +60,7 @@ public class TickRateManager {
     private TickRateManager() {}
 
     public static TickRateManager getInstance() {
-        if (instance == null) {
-            instance = new TickRateManager();
-        }
-        return instance;
+        return GameContext.get(TickRateManager.class, TickRateManager::new);
     }
 
     // ===== UPDATE =====

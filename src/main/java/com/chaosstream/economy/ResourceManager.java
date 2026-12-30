@@ -1,5 +1,6 @@
 package com.chaosstream.economy;
 
+import com.chaosstream.GameContext;
 import com.chaosstream.ChaosMod;
 import com.chaosstream.npc.NPCClass;
 import com.chaosstream.npc.NPCManager;
@@ -19,7 +20,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class ResourceManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("ResourceManager");
-    private static ResourceManager instance;
     private static final String DATA_FILE = "resources.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -39,10 +39,7 @@ public class ResourceManager {
     }
 
     public static ResourceManager getInstance() {
-        if (instance == null) {
-            instance = new ResourceManager();
-        }
-        return instance;
+        return GameContext.get(ResourceManager.class, ResourceManager::new);
     }
 
     /**
@@ -72,6 +69,11 @@ public class ResourceManager {
 
             // NEU: Skip Follower - sammeln eigene Ressourcen über FollowerManager!
             if (worker.isFollowing()) {
+                continue;
+            }
+
+            // Expedition: NPC ist unterwegs, produziert keine Ressourcen
+            if (worker.isOnExpedition()) {
                 continue;
             }
 
@@ -106,6 +108,16 @@ public class ResourceManager {
             }
         }
 
+        // Base-Upgrade: Ressourcen-Ertrag-Bonus anwenden
+        double yieldMult = 1.0 + com.chaosstream.baseupgrade.BaseUpgradeManager.getInstance().getResourceYieldBonusPercent() / 100.0;
+        yieldMult *= com.chaosstream.cards.CardEffects.factor(com.chaosstream.cards.CardEffect.RESOURCE_YIELD); // MG9
+        stoneAmount = (int) (stoneAmount * yieldMult);
+        ironAmount = (int) (ironAmount * yieldMult);
+        goldAmount = (int) (goldAmount * yieldMult);
+        foodAmount = (int) (foodAmount * yieldMult);
+        mushroomAmount = (int) (mushroomAmount * yieldMult);
+        woodAmount = (int) (woodAmount * yieldMult);
+
         // Füge Ressourcen hinzu
         addResource(ResourceType.STONE, stoneAmount);
         addResource(ResourceType.IRON, ironAmount);
@@ -134,6 +146,10 @@ public class ResourceManager {
         saveResources();
         LOGGER.info("Ressourcen generiert: {} Stein, {} Eisen, {} Gold, {} Nahrung, {} Pilze, {} Holz",
             stoneAmount, ironAmount, goldAmount, foodAmount, mushroomAmount, woodAmount);
+
+        // Base-Upgrade: XP für gelieferte Ressourcen
+        com.chaosstream.baseupgrade.BaseUpgradeManager.getInstance().awardResourceDeliveredXP(
+            stoneAmount + ironAmount + goldAmount + foodAmount + mushroomAmount + woodAmount);
     }
 
     /**
@@ -275,7 +291,7 @@ public class ResourceManager {
 
             root.add("resources", resourcesObj);
 
-            try (FileWriter writer = new FileWriter(DATA_FILE)) {
+            try (java.io.Writer writer = com.chaosstream.util.DataFiles.atomicWriter(com.chaosstream.util.DataFiles.world(DATA_FILE))) {
                 GSON.toJson(root, writer);
             }
         } catch (Exception e) {
@@ -284,13 +300,13 @@ public class ResourceManager {
     }
 
     private void loadResources() {
-        File file = new File(DATA_FILE);
+        File file = com.chaosstream.util.DataFiles.world(DATA_FILE);
         if (!file.exists()) {
             LOGGER.info("Keine resources.json gefunden - starte mit 0 Ressourcen");
             return;
         }
 
-        try (FileReader reader = new FileReader(file)) {
+        try (java.io.Reader reader = com.chaosstream.util.DataFiles.reader(file)) {
             JsonObject root = GSON.fromJson(reader, JsonObject.class);
             JsonObject resourcesObj = root.getAsJsonObject("resources");
 

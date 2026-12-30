@@ -1,5 +1,7 @@
 package com.chaosstream.npc;
 
+import com.chaosstream.GameContext;
+import com.chaosstream.ChaosMod;
 import com.chaosstream.economy.ResourceManager;
 import com.chaosstream.economy.ResourceType;
 import com.chaosstream.npc.stats.XPManager;
@@ -31,7 +33,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class FollowerManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("ChaosStreamMod");
-    private static FollowerManager instance;
 
     // Player UUID → Set<Worker UUID> (ein Spieler kann mehrere Follower haben)
     private final Map<UUID, Set<UUID>> playerFollowers = new ConcurrentHashMap<>();
@@ -54,10 +55,7 @@ public class FollowerManager {
     }
 
     public static FollowerManager getInstance() {
-        if (instance == null) {
-            instance = new FollowerManager();
-        }
-        return instance;
+        return GameContext.get(FollowerManager.class, FollowerManager::new);
     }
 
     // ===========================
@@ -189,6 +187,9 @@ public class FollowerManager {
         player.sendMessage(Text.literal("§a[Follower] §f" + worker.getViewerName() + " §7folgt dir jetzt!"));
         LOGGER.info("Worker {} ist jetzt Follower von {}", worker.getViewerName(), player.getName().getString());
 
+        // HUD aktualisieren
+        NPCManager.getInstance().sendFollowerHUD(player);
+
         return true;
     }
 
@@ -210,8 +211,9 @@ public class FollowerManager {
         UUID playerUUID = worker.getFollowerOf();
         ServerPlayerEntity player = null;
 
-        // Hole Spieler (kann null sein bei Disconnect)
-        MinecraftServer server = npcManager.getEntity(worker.getEntityUUID()).getServer();
+        // FIX: getEntity() kann null liefern (Entity despawnt) → NPE-Guard
+        CustomWorkerEntity entity = npcManager.getEntity(worker.getEntityUUID());
+        MinecraftServer server = entity != null ? entity.getServer() : ChaosMod.getServer();
         if (server != null) {
             player = server.getPlayerManager().getPlayer(playerUUID);
         }
@@ -224,10 +226,16 @@ public class FollowerManager {
         }
 
         // 2. Teleport zu Workplace (falls Entity existiert)
-        CustomWorkerEntity entity = npcManager.getEntity(worker.getEntityUUID());
-        if (entity != null && entity.isAlive()) {
-            // TODO: Teleport zur Workplace implementieren (benötigt WorkplaceManager)
-            LOGGER.info("Teleport zu Workplace für {} (noch nicht implementiert)", worker.getViewerName());
+        if (entity != null && entity.isAlive() && server != null) {
+            net.minecraft.util.math.BlockPos workplacePos =
+                com.chaosstream.economy.WorkplaceManager.getInstance().getWorkplace(worker.getNpcClass());
+            if (workplacePos != null) {
+                entity.teleport(server.getOverworld(),
+                    workplacePos.getX() + 0.5, workplacePos.getY(), workplacePos.getZ() + 0.5,
+                    java.util.Set.of(), entity.getYaw(), entity.getPitch());
+                entity.getNavigation().stop();
+                LOGGER.info("Follower {} zu Workplace {} teleportiert", worker.getViewerName(), workplacePos);
+            }
         }
 
         // 3. Entferne BossBar
@@ -284,6 +292,8 @@ public class FollowerManager {
 
         if (player != null) {
             player.sendMessage(Text.literal("§a[Follower] §f" + worker.getViewerName() + " §7wurde entlassen!"));
+            // HUD aktualisieren (Follower ist jetzt raus)
+            NPCManager.getInstance().sendFollowerHUD(player);
         }
 
         LOGGER.info("Follower {} entlassen", worker.getViewerName());
@@ -341,9 +351,9 @@ public class FollowerManager {
             Text.literal(formatBossBarTitle(worker, entity))
         );
 
-        bossBar.setColor(BossBar.Color.BLUE);  // XP-Fokus
+        bossBar.setColor(BossBar.Color.BLUE);
         bossBar.setStyle(BossBar.Style.PROGRESS);
-        bossBar.addPlayer(player);  // Nur Owner sieht BossBar
+        // BossBar wird nicht angezeigt - HUD übernimmt die Anzeige (PlayerXPOverlay)
 
         // Setze Prozent basierend auf XP
         float xpPercent = (float) worker.getXP() / worker.getXPForNextLevel();
@@ -421,59 +431,10 @@ public class FollowerManager {
         }
     }
 
-    /**
-     * Direkte Navigation für Follower (umgeht Brain-System)
-     * Wird jedes Tick aufgerufen - steuert Follower direkt zum Spieler
-     */
-    public void tickFollowerMovement(MinecraftServer server) {
-        NPCManager npcManager = NPCManager.getInstance();
-
-        for (Map.Entry<UUID, Set<UUID>> entry : playerFollowers.entrySet()) {
-            UUID playerUUID = entry.getKey();
-            Set<UUID> followerUUIDs = entry.getValue();
-
-            // Hole Spieler
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUUID);
-            if (player == null) continue;  // Spieler offline
-
-            // Bewege jeden Follower zum Spieler
-            for (UUID followerUUID : followerUUIDs) {
-                WorkerNPC worker = npcManager.getWorkerByUUID(followerUUID);
-                if (worker == null || worker.getState() != WorkerNPC.WorkerState.ACTIVE) {
-                    continue;
-                }
-
-                CustomWorkerEntity entity = npcManager.getEntity(worker.getEntityUUID());
-                if (entity == null || !entity.isAlive()) {
-                    continue;
-                }
-
-                // WICHTIG: Überspringe Movement-Logic wenn NPC im Kampf ist!
-                // Das FollowerCombatGoal soll die Kontrolle übernehmen.
-                if (worker.isInCombat()) {
-                    continue;
-                }
-
-                // Distanz zum Spieler checken
-                double distance = entity.squaredDistanceTo(player);
-
-                // Wenn zu weit entfernt (>10 Blöcke): Teleport
-                if (distance > 100.0) {  // 10^2 = 100
-                    entity.teleport(player.getX(), player.getY(), player.getZ());
-                    LOGGER.debug("Teleported follower {} to player (distance was {})", worker.getViewerName(), Math.sqrt(distance));
-                    continue;
-                }
-
-                // Wenn nah genug (>3 Blöcke, <10 Blöcke): Navigate zum Spieler
-                if (distance > 9.0) {  // 3^2 = 9
-                    entity.getNavigation().startMovingTo(player, 1.0);  // Speed 1.0
-                } else {
-                    // Sehr nah: Stoppe Navigation
-                    entity.getNavigation().stop();
-                }
-            }
-        }
-    }
+    // ENTFERNT: tickFollowerMovement()
+    // Die Tick-basierte Direktsteuerung konkurrierte mit FollowPlayerGoal um dieselbe
+    // Navigation (widersprüchliche Teleport-Distanzen: 10 vs. 25-50 Blöcke).
+    // FollowPlayerGoal (P2, modus-dynamisch) ist jetzt die einzige Steuerungsquelle.
 
     /**
      * Generiert Ressourcen für alle Follower (25% Chance)

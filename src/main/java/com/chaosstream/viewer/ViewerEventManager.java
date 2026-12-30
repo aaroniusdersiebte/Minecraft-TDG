@@ -1,5 +1,6 @@
 package com.chaosstream.viewer;
 
+import com.chaosstream.GameContext;
 import com.chaosstream.network.ViewerEventPacket;
 import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -15,17 +16,13 @@ import org.slf4j.LoggerFactory;
  */
 public class ViewerEventManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("chaosstream-viewer");
-    private static ViewerEventManager instance;
 
     private MinecraftServer server;
 
     private ViewerEventManager() {}
 
     public static ViewerEventManager getInstance() {
-        if (instance == null) {
-            instance = new ViewerEventManager();
-        }
-        return instance;
+        return GameContext.get(ViewerEventManager.class, ViewerEventManager::new);
     }
 
     /**
@@ -48,6 +45,15 @@ public class ViewerEventManager {
         }
 
         LOGGER.info("[VIEWER EVENT] {} -> {} ({})", viewerName, eventType, target);
+
+        // MO2 Event-Ticker + MO3 Nacht-Zusammenfassung
+        switch (eventType) {
+            case "REVIVE" -> com.chaosstream.overlay.EventTicker.add("revive", "✚", viewerName + " hat " + target + " wiederbelebt");
+            case "SURPRISE" -> com.chaosstream.overlay.EventTicker.add("viewer", "🎡", viewerName + " drehte das Glücksrad: " + target);
+            case "SUPPORT" -> com.chaosstream.overlay.EventTicker.add("viewer", "🛡", viewerName + " schickt einen Eisengolem");
+            case "PUSH" -> com.chaosstream.overlay.EventTicker.add("viewer", "💪", viewerName + " hat " + target + " geboostet");
+            default -> com.chaosstream.overlay.EventTicker.add("viewer", "★", viewerName + ": " + eventType);
+        }
 
         // Erstelle Packet und sende an alle Spieler
         ViewerEventPacket packet = new ViewerEventPacket(viewerName, eventType, target);

@@ -29,6 +29,7 @@ public final class PauseController {
     /** Commands, die auch in der Pause sofort laufen (harmlos bzw. mit eigenem Timeout). */
     private static final Set<String> PASS_THROUGH = Set.of(
         "levelup_choice", "change_class", "get_chaos", "reset_chaos", "award_xp", "trigger_chaos_check",
+        "card_vote", // MG9: Countdown steht in der Pause, Stimmen zählen trotzdem
         "stream_event" // wird in der Pause ohnehin verworfen (Auto-Drop)
     );
 
@@ -172,5 +173,12 @@ public final class PauseController {
             bossBar.clearPlayers();
             bossBar = null;
         }
+    }
+
+    /** MP9: Zustand des letzten Serverlaufs verwerfen. */
+    public static void reset() {
+        BUFFER.clear();
+        bossBar = null;
+        replayCooldown = 0;
     }
 }

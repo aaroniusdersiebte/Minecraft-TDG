@@ -23,7 +23,6 @@ public class ChaosCheckManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("ChaosCheckManager");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
-    private static ChaosCheckManager instance;
 
     // Konfiguration
     public static final int MINIMUM_CHAOS = 25;           // Mindest-Chaos (immer Wave 1)
@@ -55,10 +54,7 @@ public class ChaosCheckManager {
     private ChaosCheckManager() {}
 
     public static ChaosCheckManager getInstance() {
-        if (instance == null) {
-            instance = new ChaosCheckManager();
-        }
-        return instance;
+        return GameContext.get(ChaosCheckManager.class, ChaosCheckManager::new);
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.chaosstream.util;
 
+import com.chaosstream.GameContext;
 import net.minecraft.entity.Entity;
 import net.minecraft.scoreboard.Scoreboard;
 import net.minecraft.scoreboard.Team;
@@ -20,15 +21,11 @@ public class GlowingTeamManager {
     public static final String FOLLOWER_TEAM = "follower_gold";     // Goldrüstung (gold)
     public static final String BOOST_TEAM = "boost_gold";           // Viewer-Boost (lila)
 
-    private static GlowingTeamManager instance;
 
     private GlowingTeamManager() {}
 
     public static GlowingTeamManager getInstance() {
-        if (instance == null) {
-            instance = new GlowingTeamManager();
-        }
-        return instance;
+        return GameContext.get(GlowingTeamManager.class, GlowingTeamManager::new);
     }
 
     /**

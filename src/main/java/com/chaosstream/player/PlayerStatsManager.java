@@ -1,5 +1,6 @@
 package com.chaosstream.player;
 
+import com.chaosstream.GameContext;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
@@ -25,7 +26,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class PlayerStatsManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("chaosstream-player-stats");
-    private static PlayerStatsManager instance;
 
     private static final String SAVE_FILE = "player-stats.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -54,10 +54,7 @@ public class PlayerStatsManager {
     private PlayerStatsManager() {}
 
     public static PlayerStatsManager getInstance() {
-        if (instance == null) {
-            instance = new PlayerStatsManager();
-        }
-        return instance;
+        return GameContext.get(PlayerStatsManager.class, PlayerStatsManager::new);
     }
 
     // ==================== INIT ====================
@@ -398,7 +395,7 @@ public class PlayerStatsManager {
 
             root.add("players", players);
 
-            try (FileWriter writer = new FileWriter(new File(SAVE_FILE))) {
+            try (java.io.Writer writer = com.chaosstream.util.DataFiles.atomicWriter(com.chaosstream.util.DataFiles.world(SAVE_FILE))) {
                 GSON.toJson(root, writer);
             }
         } catch (IOException e) {
@@ -407,10 +404,10 @@ public class PlayerStatsManager {
     }
 
     private void loadStats() {
-        File file = new File(SAVE_FILE);
+        File file = com.chaosstream.util.DataFiles.world(SAVE_FILE);
         if (!file.exists()) return;
 
-        try (FileReader reader = new FileReader(file)) {
+        try (java.io.Reader reader = com.chaosstream.util.DataFiles.reader(file)) {
             JsonObject root = GSON.fromJson(reader, JsonObject.class);
             if (root == null || !root.has("players")) return;
 

@@ -1,5 +1,6 @@
 package com.chaosstream.viewer;
 
+import com.chaosstream.GameContext;
 import com.chaosstream.ChaosMod;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LivingEntity;
@@ -24,7 +25,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class TemporaryEntityManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("chaosstream-temp-entity");
-    private static TemporaryEntityManager instance;
 
     // 1 Minecraft-Tag = 24000 Ticks = 20 Minuten real
     private static final int GOLEM_DURATION_TICKS = 24000;
@@ -47,10 +47,7 @@ public class TemporaryEntityManager {
     private TemporaryEntityManager() {}
 
     public static TemporaryEntityManager getInstance() {
-        if (instance == null) {
-            instance = new TemporaryEntityManager();
-        }
-        return instance;
+        return GameContext.get(TemporaryEntityManager.class, TemporaryEntityManager::new);
     }
 
     /**

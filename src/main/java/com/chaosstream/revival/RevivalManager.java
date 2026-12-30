@@ -1,5 +1,6 @@
 package com.chaosstream.revival;
 
+import com.chaosstream.GameContext;
 import com.chaosstream.config.BalanceConfig;
 import com.chaosstream.ChaosMod;
 import com.chaosstream.GravestoneManager;
@@ -25,7 +26,6 @@ import java.util.*;
  */
 public class RevivalManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("RevivalManager");
-    private static RevivalManager instance;
     private static final String DATA_FILE = "revival-queue.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final long TICKS_PER_DAY = 24000L;           // Ein Ingame-Tag in Ticks
@@ -41,10 +41,7 @@ public class RevivalManager {
     }
 
     public static RevivalManager getInstance() {
-        if (instance == null) {
-            instance = new RevivalManager();
-        }
-        return instance;
+        return GameContext.get(RevivalManager.class, RevivalManager::new);
     }
 
     /**

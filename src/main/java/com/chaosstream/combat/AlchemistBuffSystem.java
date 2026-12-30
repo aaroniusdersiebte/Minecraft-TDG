@@ -92,4 +92,9 @@ public class AlchemistBuffSystem {
     public static boolean isDamageBonusActive() {
         return damageBonusActive;
     }
+
+    /** MP9: Zustand des letzten Serverlaufs verwerfen. */
+    public static void reset() {
+        damageBonusActive = false;
+    }
 }

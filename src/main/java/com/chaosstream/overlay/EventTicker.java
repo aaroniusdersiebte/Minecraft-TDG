@@ -129,4 +129,13 @@ public final class EventTicker {
             default -> { }
         }
     }
+
+    /** MP9: Zustand des letzten Serverlaufs verwerfen. */
+    public static void reset() {
+        synchronized (EVENTS) {
+            EVENTS.clear();
+        }
+        ACTIONBAR.clear();
+        actionbarCooldown = 0;
+    }
 }

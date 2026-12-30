@@ -375,4 +375,12 @@ public final class StreamSafety {
             return 0;
         }
     }
+
+    /** MP9: Zustand des letzten Serverlaufs verwerfen. */
+    public static void reset() {
+        GUARD.reset();
+        PANIC_CONFIRM.clear();
+        ROLLBACK_CONFIRM.clear();
+        ROLLBACK_CONFIRM_TIME.clear();
+    }
 }

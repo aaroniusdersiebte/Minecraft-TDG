@@ -27,15 +27,17 @@ public class WatchtowerPlacementHandler {
     private static final int MAX_DISTANCE_FROM_CORE = 80;
     private static final int MIN_DISTANCE_BETWEEN_STRUCTURES = 5;
 
-    private final WatchtowerManager watchtowerManager;
-    private final TowerManager towerManager;
-    private final VillageManager villageManager;
 
-    public WatchtowerPlacementHandler(WatchtowerManager watchtowerManager, TowerManager towerManager,
-                                       VillageManager villageManager) {
-        this.watchtowerManager = watchtowerManager;
-        this.towerManager = towerManager;
-        this.villageManager = villageManager;
+    private static WatchtowerManager watchtowerManager() {
+        return ChaosMod.getWatchtowerManager();
+    }
+
+    private static TowerManager towerManager() {
+        return ChaosMod.getTowerManager();
+    }
+
+    private static VillageManager villageManager() {
+        return ChaosMod.getVillageManager();
     }
 
     public void register() {
@@ -71,7 +73,7 @@ public class WatchtowerPlacementHandler {
         buildWatchtowerStructure(world, placementPos);
 
         Watchtower watchtower = new Watchtower(placementPos, player.getUuid());
-        watchtowerManager.addWatchtower(watchtower);
+        watchtowerManager().addWatchtower(watchtower);
 
         spawnPlacementEffects((ServerWorld) world, placementPos);
 
@@ -85,17 +87,17 @@ public class WatchtowerPlacementHandler {
     }
 
     private String validatePlacement(World world, BlockPos pos) {
-        if (!villageManager.hasVillageCore()) {
+        if (!villageManager().hasVillageCore()) {
             return "Village core not set! Use /chaos setvillage first.";
         }
 
         int maxTowers = com.chaosstream.baseupgrade.BaseUpgradeManager.getInstance().getMaxTowerSlots();
-        int placedTotal = towerManager.getTowerCount() + watchtowerManager.getCount();
+        int placedTotal = towerManager().getTowerCount() + watchtowerManager().getCount();
         if (placedTotal >= maxTowers) {
             return "Tower-Limit erreicht! (" + placedTotal + "/" + maxTowers + ") Base-Level erhöhen für mehr Slots.";
         }
 
-        BlockPos corePos = villageManager.getVillageCorePos();
+        BlockPos corePos = villageManager().getVillageCorePos();
 
         double distanceFromCore = Math.sqrt(pos.getSquaredDistance(corePos));
         if (distanceFromCore < MIN_DISTANCE_FROM_CORE) {
@@ -109,13 +111,13 @@ public class WatchtowerPlacementHandler {
             return "Position occupied! Clear space needed.";
         }
 
-        for (Tower existingTower : towerManager.getAllTowers()) {
+        for (Tower existingTower : towerManager().getAllTowers()) {
             double distance = Math.sqrt(pos.getSquaredDistance(existingTower.getPosition()));
             if (distance < MIN_DISTANCE_BETWEEN_STRUCTURES) {
                 return "Too close to another tower! Min distance: " + MIN_DISTANCE_BETWEEN_STRUCTURES + " blocks.";
             }
         }
-        for (Watchtower existingWatchtower : watchtowerManager.getAll()) {
+        for (Watchtower existingWatchtower : watchtowerManager().getAll()) {
             double distance = Math.sqrt(pos.getSquaredDistance(existingWatchtower.getPosition()));
             if (distance < MIN_DISTANCE_BETWEEN_STRUCTURES) {
                 return "Too close to another watchtower! Min distance: " + MIN_DISTANCE_BETWEEN_STRUCTURES + " blocks.";

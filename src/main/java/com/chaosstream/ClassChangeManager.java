@@ -13,7 +13,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class ClassChangeManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("ClassChangeManager");
-    private static ClassChangeManager instance;
     private static final String DATA_FILE = "class-changes.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final long COOLDOWN_DURATION = 10 * 60 * 1000;  // 10 Minuten
@@ -25,10 +24,7 @@ public class ClassChangeManager {
     }
 
     public static ClassChangeManager getInstance() {
-        if (instance == null) {
-            instance = new ClassChangeManager();
-        }
-        return instance;
+        return GameContext.get(ClassChangeManager.class, ClassChangeManager::new);
     }
 
     /**
@@ -64,7 +60,7 @@ public class ClassChangeManager {
 
             root.add("cooldowns", cooldownsObj);
 
-            try (FileWriter writer = new FileWriter(DATA_FILE)) {
+            try (java.io.Writer writer = com.chaosstream.util.DataFiles.atomicWriter(com.chaosstream.util.DataFiles.world(DATA_FILE))) {
                 GSON.toJson(root, writer);
             }
         } catch (Exception e) {
@@ -73,13 +69,13 @@ public class ClassChangeManager {
     }
 
     private void loadCooldowns() {
-        File file = new File(DATA_FILE);
+        File file = com.chaosstream.util.DataFiles.world(DATA_FILE);
         if (!file.exists()) {
             LOGGER.info("Keine class-changes.json gefunden");
             return;
         }
 
-        try (FileReader reader = new FileReader(file)) {
+        try (java.io.Reader reader = com.chaosstream.util.DataFiles.reader(file)) {
             JsonObject root = GSON.fromJson(reader, JsonObject.class);
             JsonObject cooldownsObj = root.getAsJsonObject("cooldowns");
 

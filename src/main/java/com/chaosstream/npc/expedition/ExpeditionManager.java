@@ -1,5 +1,6 @@
 package com.chaosstream.npc.expedition;
 
+import com.chaosstream.GameContext;
 import com.chaosstream.ChaosMod;
 import com.chaosstream.economy.ResourceManager;
 import com.chaosstream.npc.NPCManager;
@@ -35,7 +36,6 @@ import java.util.UUID;
  */
 public class ExpeditionManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("ExpeditionManager");
-    private static ExpeditionManager instance;
     private static final String DATA_FILE = "expeditions.json";
     private static final String CHAT_EVENTS_FILE = "expedition-events.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -53,10 +53,7 @@ public class ExpeditionManager {
     }
 
     public static ExpeditionManager getInstance() {
-        if (instance == null) {
-            instance = new ExpeditionManager();
-        }
-        return instance;
+        return GameContext.get(ExpeditionManager.class, ExpeditionManager::new);
     }
 
     /**

@@ -22,12 +22,13 @@ public class TowerPlacementHandler {
     private static final int MAX_DISTANCE_FROM_CORE = 100;
     private static final int MIN_DISTANCE_BETWEEN_TOWERS = 5;
 
-    private final TowerManager towerManager;
-    private final VillageManager villageManager;
 
-    public TowerPlacementHandler(TowerManager towerManager, VillageManager villageManager) {
-        this.towerManager = towerManager;
-        this.villageManager = villageManager;
+    private static TowerManager towerManager() {
+        return ChaosMod.getTowerManager();
+    }
+
+    private static VillageManager villageManager() {
+        return ChaosMod.getVillageManager();
     }
 
     /**
@@ -85,7 +86,7 @@ public class TowerPlacementHandler {
 
         // Create and register tower
         Tower tower = new Tower(placementPos, towerType, player.getUuid());
-        towerManager.addTower(tower);
+        towerManager().addTower(tower);
 
         // Visual and audio feedback
         spawnPlacementEffects((ServerWorld) world, placementPos, towerType);
@@ -107,18 +108,18 @@ public class TowerPlacementHandler {
      */
     private String validatePlacement(World world, BlockPos pos, PlayerEntity player) {
         // Check if village core is set
-        if (!villageManager.hasVillageCore()) {
+        if (!villageManager().hasVillageCore()) {
             return "Village core not set! Use /chaos setvillage first.";
         }
 
         // Check tower-slot limit (Base-Upgrade-System) - geteilter Pool mit Wachtürmen
         int maxTowers = com.chaosstream.baseupgrade.BaseUpgradeManager.getInstance().getMaxTowerSlots();
-        int placedTotal = towerManager.getTowerCount() + ChaosMod.getWatchtowerManager().getCount();
+        int placedTotal = towerManager().getTowerCount() + ChaosMod.getWatchtowerManager().getCount();
         if (placedTotal >= maxTowers) {
             return "Tower-Limit erreicht! (" + placedTotal + "/" + maxTowers + ") Base-Level erhöhen für mehr Slots.";
         }
 
-        BlockPos corePos = villageManager.getVillageCorePos();
+        BlockPos corePos = villageManager().getVillageCorePos();
 
         // Check distance from core
         double distanceFromCore = Math.sqrt(pos.getSquaredDistance(corePos));
@@ -135,7 +136,7 @@ public class TowerPlacementHandler {
         }
 
         // Check distance from other towers
-        for (Tower existingTower : towerManager.getAllTowers()) {
+        for (Tower existingTower : towerManager().getAllTowers()) {
             double distance = Math.sqrt(pos.getSquaredDistance(existingTower.getPosition()));
             if (distance < MIN_DISTANCE_BETWEEN_TOWERS) {
                 return "Too close to another tower! Min distance: " + MIN_DISTANCE_BETWEEN_TOWERS + " blocks.";

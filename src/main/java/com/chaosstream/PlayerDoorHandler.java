@@ -136,4 +136,10 @@ public class PlayerDoorHandler {
             }
         }
     }
+
+    /** MP9: Zustand des letzten Serverlaufs verwerfen. */
+    public static void reset() {
+        doorCloseTimers.clear();
+        tickCounter = 0;
+    }
 }
