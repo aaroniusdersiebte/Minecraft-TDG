@@ -198,7 +198,7 @@ Worker-NPCs können jetzt XP sammeln, leveln und individuelle Stats upgraden.
 ### Streamerbot-Integration
 - **Export:** `pending-levelups.json` (Array von Level-Up-Events)
 - **Command:** `levelup_choice` mit `viewer_name` und `choice` (1-3)
-- **Test-Script:** `test-levelup.bat` (simuliert Streamerbot-Commands)
+- **Test-Script:** `test-all.bat` (simuliert Streamerbot-Commands)
 
 ### Thread-Safety
 - XPManager nutzt ConcurrentHashMap für pendingLevelUps
@@ -219,10 +219,28 @@ Goals lesen den Follower-Modus (AGGRESSIVE/DEFENSIVE) **dynamisch** via `updateD
 - Keine Goal-Neuerstellung bei Modus-Wechsel nötig!
 
 ### ⚠️ KRITISCH: GoalSelector-Regeln
-**NIEMALS `goalSelector.clear()` während ein Goal aktiv ist!**
-- Bringt GoalSelector in inkonsistenten Zustand → NPC "friert ein"
-- `stop()` wird NICHT automatisch aufgerufen bei `clear()`
-- **Lösung**: Goals dynamisch anpassen statt neu erstellen
+**NIEMALS `goalSelector.clear()` direkt – immer `npc/goals/GoalReset.resetAll(mob)`!**
+- Ursache (Bytecode 1.20.1 geprüft): `clear()` = nur `goals.removeIf(...)`. Laufende Goals bleiben in
+  `goalsByControl` als „running“ stehen, belegen MOVE/LOOK/TARGET für immer, werden nie getickt und
+  ihr `stop()` läuft nie (→ Anti-Zerg-Zählung leakt). Nur Prio 0 kann sie verdrängen → NPC "friert ein".
+- `GoalReset.resetAll` stoppt laufende + verwaiste Goals (Access-Widener auf `goalsByControl`), dann `clear()`.
+- **KI-Watchdog** `NPCManager.tickAiWatchdog` (alle 5 s, `/chaos perf` „NPC-KI-Watchdog“): verwaiste Goals →
+  sofort Reset; Kampf-NPC steht 10 s still trotz Gegner ≤ 12 Blöcke → Reset (Cooldown 30 s), Log `[KI-Watchdog]`.
+  Räumt auch `CombatGoals.targetAssignments` (tote/entladene Gegner) auf.
+
+### KI-Bausteine (NPC)
+- `npc/goals/TargetScoring` – Zielwahl per Score (Distanz, Core-Nähe, Bedrohung, Rest-HP, Anti-Zerg);
+  laufender Kampf wechselt via `CombatGoals.switchIfBetter` nur bei Vorsprung ≥ `SWITCH_MARGIN` (Hysterese).
+- `npc/HostileCache` – Gegner-Snapshot pro Welt (≤ 5 Ticks alt); Goals fragen hier statt `getEntitiesByClass`.
+- `npc/goals/StuckDetector` – 60 Ticks < 1 Block → Repath, nach 2× Sprung/Kurz-Teleport (nie durch Mauern).
+- `PatrolNearCoreGoal`: fester Posten je NPC (UUID-Hash → Winkel, Ring 8 Blöcke); Heiler hinter der Front.
+
+### Gegner-KI (Paket `enemy/`)
+- `WaveTactics` (Tick alle 20 Ticks, `/chaos perf` „Gegner-KI“): Rollen `WaveRole` CORE/HUNTER/FLANKER/
+  COMMANDER/SPECIAL (Tag `chaos_role_*`), Sammeln an der Spawnstelle (70 % oder 8 s), Formation hinter
+  Kommandant ab Tier 3, Mauer-Schwachstelle (`WallBlueprintManager.getSectorAnalysis()`, 16 Sektoren, 5-s-Cache),
+  Anti-Stuck (20 s → Umleitung, +15 s → Teleport außerhalb der Mauer). Zustand nur im Speicher.
+  Neue Wellen-Mobs in `WaveManager.spawnWaveMobs` registrieren, Sonder-Mobs via `registerSpecial`.
 
 ### Combat-Goal Lifecycle
 1. `canStart()` → Sucht Target, prüft Distanzen

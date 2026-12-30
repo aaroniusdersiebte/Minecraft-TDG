@@ -185,7 +185,4 @@ Die **Chaos Stream Mod** ist eine serverseitige Minecraft Fabric Mod (1.20.1), d
 ### Externe Skripte (Root)
 | Datei | Beschreibung |
 |-------|--------------|
-| `test-levelup.bat` | Test-Skript zur Simulation von Level-Ups via Dateisystem. |
-| `test-worker-npcs.bat` | Test-Skript für Worker-Spawns. |
-| `test-chaos-commands-simple.bat` | Einfaches Test-Skript für Chaos-Befehle. |
-| **`test-viewer-commands.bat`** | **NEU:** Interaktives Test-Skript für alle 4 Viewer-Commands (Revive, Surprise, Support, Push). |
+| `test-all.bat` | Test-Skript: schickt alle Streamerbot-Befehle als JSON in `chaos-commands/`. |

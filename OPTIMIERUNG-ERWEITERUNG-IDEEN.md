@@ -18,6 +18,12 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 ### 1.1 Bugs / Technik-Schulden
 | # | Thema | Kern | Aufw. |
 |---|---|---|---|
+| MB12 | /chaos ohne Rechteprüfung | Kein `.requires()` in `CommandHandler`/`StreamSafety`: jeder Mitspieler kann panic, newvillage, clearnpcs. Ebenso Pakete NPCAction/Patrol/Expedition/SlowMo. Prüfung: Level 2 ODER Server-Host, an jeder `chaos`-Registrierung | S |
+| MB13 | Commands laufen auf dem Watcher-Thread | `FileWatcher.handleCommand` ändert Chaos/NPCs/XP direkt (change_class, award_xp, levelup_choice) → per `server.execute` auf den Server-Thread; Test-Zugriffe mitprüfen | S |
+| MB14 | ⚠️ Klassen-XP wird vervielfacht | `ResourceManager.awardXPToClass` gibt jedem NPC die XP der ganzen Klasse (auch Followern/Expedition). Aufteilen verlangsamt das Leveln → Balancing entscheiden | S |
+| MB15 | Ressourcen-Raten 60× zu hoch | `ResourceManager.calculateProductionRates` rechnet 30 statt 0,5/min (`NetworkHandler.java:344`) → Methode löschen, `TheoreticalFlowCalculator` nutzen (dort Rüstung doppelt halbiert, Köche je 5 statt 5 gesamt) | S |
+| MB16 | ⚠️ Verarbeiter sind wirkungslos | `ProductionChain` läuft ohne Koch/Schmied/Bastler/Alchemist und verbraucht alles Stein/Eisen/Gold/Holz → Turm-Upgrades kaum ansparbar. Kapazität je Verarbeiter + Mindestreserve | M |
+| MB17 | Command-Durchsatz und Start-Blockade | `Thread.sleep(300)` je Datei (~3/s), `processExistingFiles` blockiert den Server-Start, `OVERFLOW` ohne Neu-Scan. Visualizer schreibt tmp+rename, Mod scannt nach | S |
 
 
 ### 1.2 Stream-Sicherheit & Bedienung (Streamer-Komfort)
@@ -30,11 +36,23 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 |---|---|---|---|
 | MZ5 | ⚠️ Team-Abstimmungen | Chat stimmt zwischen 2–3 Nacht-Modifikatoren ab („Nebelnacht“, „Doppelte Creeper“, „Goldregen“), Ergebnis vor Nachtbeginn – nutzt vorhandene Poll-Module im Visualizer | M |
 | MZ7 | Gift-/Sub-Events mit eigenem Effekt | `stream_event` (`FileWatcher.java:503`) differenzierter: Sub = Versorgungskiste, Gift-Sub-Bombe = Feuerwerk + Buff fürs Dorf, Raid = Raider kämpfen als Verbündete (Anzahl = Raid-Größe, gedeckelt) | M |
+| MZ9 | Benannte Angreifer | Zuschauer können als Raider mit Namensschild mitlaufen (!raid); Kills zählen auf eigenem Leaderboard | M |
+| MZ10 | ⚠️ Fraktionen Dorf gegen Chaos | Zuschauer wählen Seite, sammeln Saisonpunkte; Chaos-Seite kauft Störungen, Dorf-Seite Hilfen | L |
+| MZ11 | Wetten auf die Nacht | !bet hält/fällt bzw. MVP-Tipp mit Visualizer-Punkten, Auszahlung bei Nacht-Bilanz | M |
+| MZ12 | Chat-Kooperation im Bosskampf | Gemeinsame Aufladeleiste: X Zuschauer tippen !hit → Blitzschlag/Schild; Boss-Konter bei zu wenig | M |
+| MZ13 | NPC-Kosmetik | !farbe, !hut, !titel, !spruch gegen Punkte; bleibt über Permadeath erhalten | M |
+| MZ14 | NPC-Sprechblasen | Kurze Sprüche bei Kampfbeginn, Rettung, Level-Up, Tod; !say mit Filter und Cooldown | S |
 
 
 ### 1.4 Gameplay & Balancing
 | # | Thema | Kern | Aufw. |
 |---|---|---|---|
+| MG8 | ⚠️ Rework: Runs statt Endlosnächte | Saison aus 7 Nächten mit Finale, Sieg/Niederlage, Meta-Fortschritt (Freischaltungen, Ruhmeshalle) über Streams | L |
+| MG9 | ⚠️ Upgrade-Karten zwischen Nächten | Morgens 3 Karten (z. B. „Türme +Feuer, aber Creeper schneller“), Chat stimmt ab, Effekte stapeln sich | M |
+| MG10 | ⚠️ Rework: Wirtschaft verschlanken | 12 Klassen / viele Ressourcen → 4 Rollen (Kämpfer, Sammler, Handwerker, Heiler) mit Spezialisierung ab Level 10 | L |
+| MG11 | Fallen und Mauerbau sichtbar | Baumeister setzen Stacheln, Barrikaden, Teerfelder; Chat wählt den Sektor | M |
+| MG12 | Tagesaufträge | Pro Tag ein Ziel (z. B. „Mauer Ost auf 100 %“, „kein NPC-Tod“) mit Belohnung | M |
+| MG13 | Sichtbare Ausrüstungsstufen | NPCs zeigen Level/Spezialisierung über Waffe und Rüstung | S |
 
 
 ### 1.5 Show, Overlay & Atmosphäre
@@ -45,11 +63,31 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 | MO3 | Nacht-Zusammenfassung | Bei Tagesanbruch Titel + Overlay-Karte: Kills, MVP-NPC, gerettete NPCs, Chaos-Veränderung – natürlicher Moment für Streamer-Kommentar und Clip | S |
 | MO4 | Sound-Mischung prüfen | Viele parallele Sounds (Raid Horn, Wither, Portal-Ambient) können Stimme/Musik überdecken. → globale Lautstärke-Stufe in `chaos-settings.json`, Ambient-Portal-Sound abschaltbar | S |
 | MO5 | Partikel-Budget | 15+ Partikelarten dauerhaft (`ParticleEffectManager`) → FPS-Einbruch beim Encoding. Qualitätsstufe (niedrig/mittel/hoch), auf „niedrig“ keine Dauer-Portalpartikel | S |
+| MO6 | Clip-Marker | Boss, MVP, Game-Over mit Zeitstempel in `highlights.json` für den VOD-Schnitt | S |
+| MO7 | OBS-Szenensteuerung | Bei Boss/Game-Over/Kamera-Moment Szene oder Replay-Buffer über Visualizer/obs-websocket | M |
+| MO8 | Stream-Recap | Nach dem Stream Bild/Seite mit Nächten, MVPs, Toten für Discord | M |
+| MO9 | Zuschauer-Webkarte | Overlay-Seite mit Dorfkarte: Wo steht mein NPC, woher kommt die Welle | L |
 
 
 ### 1.6 Leistung & Technik
 | # | Thema | Kern | Aufw. |
 |---|---|---|---|
+| MP6 | ⚠️ Rework: WebSocket statt Dateibrücke | Lokaler Server mit Token in der Mod: Commands, Ergebnisse, Overlay-State als Push; ersetzt Watcher + Polling | L |
+| MP7 | ⚠️ Rework: Server-only Mod | Eigenen Entity-Typ ersetzen (z. B. Polymer/Vanilla-Entities), damit Zuschauer mit Vanilla-Client joinen; HUD dann Bossbar/Display-Entities | L |
+| MP8 | Balancing als JSON | Wellen, Klassen, Kosten, Themen aus Konfigdateien + `/chaos reload`, kein Neubau für Zahlen | M |
+| MP9 | ⚠️ Architektur: GameContext + Command-Registry | ~40 Singletons und großes switch ablösen, damit Neustart/Tests sauber sind; NPCManager, VillageTerminalScreen, NetworkHandler aufteilen | L |
+| MP10 | Balancing-Simulator | Aus `balancing-log.jsonl` Auswertung + Testlauf ohne Spiel für Wellenstärke und Wirtschaft | M |
+| MP11 | Ein-Klick-Deploy und CI | Gradle-Task kopiert JAR nach Server+Client; GitHub Action für `./gradlew test` | S |
+| MP12 | Minecraft-Version anheben | 1.20.1 → aktuelle Version (Java 21, neue Paket-API); vor größeren Reworks entscheiden | L |
+| MP13 | Lokalisierung | Feste `Text.literal`-Texte (Deutsch/Englisch gemischt) in die vorhandenen lang-Dateien | M |
+
+
+### 1.9 Vorschläge aus Sitzungen und Ideen-Werkstatt
+Von Sitzungen (Tool idee_vorschlagen) und der Ideen-Werkstatt im Sitzungs-Dashboard, nach Freigabe übernommen.
+
+| # | Thema | Befund → Vorschlag | Aufw. |
+|---|---|---|---|
+| VS1 | Tests für MS2-Klemmwerte nachziehen | MP4 sah Tests für Command-Klemmwerte (MS2) vor; MS2 war bei Umsetzung noch nicht fertig. → Test im Stil von src/test/.../LevelUpQueueTest (mit TestBootstrap.init()) für max TNT/Radius/Mobs + Cooldown ergänzen. | S |
 
 
 ---
