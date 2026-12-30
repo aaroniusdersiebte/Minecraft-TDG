@@ -61,7 +61,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 
 | # | Thema | Befund → Vorschlag | Aufw. |
 |---|---|---|---|
-| VS10 | Turm-Tick läuft pro geladener Welt mehrfach | In ChaosMod wird towerAttackLogic.tick(world) für jede geladene Welt aufgerufen → Turm-Cooldowns laufen bei geladenem Nether/End 2–3× schneller. → Nur für die Overworld (bzw. die Dorf-Welt) ticken. | S |
 Von Sitzungen (Tool idee_vorschlagen) und der Ideen-Werkstatt im Sitzungs-Dashboard, nach Freigabe übernommen.
 
 | # | Thema | Befund → Vorschlag | Aufw. |

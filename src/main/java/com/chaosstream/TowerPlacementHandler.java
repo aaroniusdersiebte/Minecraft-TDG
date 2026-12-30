@@ -107,6 +107,11 @@ public class TowerPlacementHandler {
      * Validate tower placement
      */
     private String validatePlacement(World world, BlockPos pos, PlayerEntity player) {
+        // Türme werden nur in der Overworld getickt
+        if (world.getRegistryKey() != World.OVERWORLD) {
+            return "Towers can only be placed in the Overworld.";
+        }
+
         // Check if village core is set
         if (!villageManager().hasVillageCore()) {
             return "Village core not set! Use /chaos setvillage first.";

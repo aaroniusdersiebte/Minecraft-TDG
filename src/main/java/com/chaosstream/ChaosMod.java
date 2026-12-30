@@ -169,11 +169,12 @@ public class ChaosMod implements ModInitializer {
             TickProfiler.run("Wellen/Spawns", () -> getSpawnHandler().onServerTick(tickServer, getChaosManager()));
             TickProfiler.run("Gegner-KI", () -> com.chaosstream.enemy.WaveTactics.tick(tickServer)); // Rollen/Sammeln/Anti-Stuck
 
-            // Process tower attacks and player door handling for all worlds
-            TickProfiler.run("Türme + Türen", () -> tickServer.getWorlds().forEach(world -> {
-                getTowerAttackLogic().tick(world);
-                PlayerDoorHandler.onServerTick(world); // Auto-open iron doors for players
-            }));
+            // Türme nur in der Dorf-Welt (Overworld): je Welt getickt liefen die Cooldowns mehrfach ab.
+            // Türöffner weiterhin in allen Welten.
+            TickProfiler.run("Türme + Türen", () -> {
+                getTowerAttackLogic().tick(tickServer.getOverworld());
+                tickServer.getWorlds().forEach(PlayerDoorHandler::onServerTick); // Auto-open iron doors for players
+            });
 
             // Economy-System Ticks
             TickProfiler.run("Saison", () -> com.chaosstream.season.SeasonManager.getInstance().tick(tickServer)); // MG8, vor dem Chaos-Check
