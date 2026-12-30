@@ -16,7 +16,7 @@ class ViewerCommandRegistryTest {
                 "change_weather", "spawn_lightning", "spawn_helper", "give_buff", "spawn_food", "heal_player",
                 "spawn_worker", "change_class", "specialize", "levelup_choice", "award_xp", "expedition_volunteer",
                 "viewer_revive", "viewer_surprise", "stream_event", "viewer_support", "viewer_push", "card_vote",
-                "trap_vote", "raid_join"),
+                "trap_vote", "raid_join", "npc_say"),
                 ViewerCommandRegistry.get().names());
     }
 

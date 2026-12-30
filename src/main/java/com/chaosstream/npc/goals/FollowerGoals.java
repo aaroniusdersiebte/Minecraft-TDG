@@ -196,6 +196,7 @@ public class FollowerGoals {
             if (target != null) {
                 // Anti-Zerg: Registrierung erst beim Goal-Start (in canStart würde sie leaken)
                 CombatGoals.registerAsAttacker(target);
+                CombatGoals.speakCombat(worker);
                 worker.getLookControl().lookAt(target, 30.0f, 30.0f);
 
                 // Setze Combat-Flag

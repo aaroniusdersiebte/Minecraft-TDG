@@ -334,6 +334,12 @@ public class WorkGoals {
 
                 NPCClass healerClass = npcWorker != null ? npcWorker.getNpcClass() : null;
                 if (healerClass == NPCClass.MEDIC) finalHeal *= 1.5f;
+                // MZ14: Rettung in letzter Not (unter 30 % HP) → Dank des Geheilten
+                if (healTarget instanceof com.chaosstream.npc.entity.CustomWorkerEntity saved
+                        && saved.getHealth() < saved.getMaxHealth() * 0.3f) {
+                    com.chaosstream.speech.SpeechManager.getInstance().event(saved,
+                        com.chaosstream.speech.SpeechManager.Line.HEALED);
+                }
                 healTarget.heal(finalHeal);
 
                 // XP-Award für Heilung (erhöht für exponentielle Skalierung)

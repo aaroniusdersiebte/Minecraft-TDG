@@ -49,6 +49,10 @@ public class CustomWorkerRenderer extends MobEntityRenderer<CustomWorkerEntity, 
     private static final int COLOR_LEVEL_LEGENDARY = 0xFFFFAA00; // Gold (21+)
 
 
+    // Sprechblase: dunkle Schrift auf fast weißem Grund
+    private static final int SPEECH_WIDTH = 130;
+    private static final int SPEECH_BACKGROUND = 0xE6F0F0F0;
+
     public CustomWorkerRenderer(EntityRendererFactory.Context context) {
         super(
             context,
@@ -149,6 +153,19 @@ public class CustomWorkerRenderer extends MobEntityRenderer<CustomWorkerEntity, 
         if (days > 0) {
             textRenderer.draw(daysText, nameX + textRenderer.getWidth(viewerName), lineY, COLOR_DAYS, false, matrix,
                 vertexConsumers, TextRenderer.TextLayerType.NORMAL, background, light);
+        }
+
+        // ===== Sprechblase (MZ14): über der Namenszeile, umbrochen, wächst nach oben =====
+        String speech = entity.getSyncedSpeech();
+        if (!speech.isEmpty()) {
+            var lines = textRenderer.wrapLines(net.minecraft.text.StringVisitable.plain(speech), SPEECH_WIDTH);
+            float speechY = -4 - lines.size() * 10;
+            for (var line : lines) {
+                textRenderer.draw(line,
+                    -textRenderer.getWidth(line) / 2.0f, speechY, 0xFF202020, false, matrix,
+                    vertexConsumers, TextRenderer.TextLayerType.NORMAL, SPEECH_BACKGROUND, light);
+                speechY += 10;
+            }
         }
 
         // ===== ZEILE 2: HP-Balken (Text-basiert) =====

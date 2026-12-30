@@ -37,6 +37,14 @@ import java.util.concurrent.ConcurrentHashMap;
  * Enthält Goals für Angriff auf Mobs und Core-Verteidigung
  */
 public class CombatGoals {
+    /** MZ14: Spruch bei Kampfbeginn (gedrosselt im SpeechManager) */
+    static void speakCombat(net.minecraft.entity.mob.MobEntity mob) {
+        if (mob instanceof com.chaosstream.npc.entity.CustomWorkerEntity speaker) {
+            com.chaosstream.speech.SpeechManager.getInstance().event(speaker,
+                com.chaosstream.speech.SpeechManager.Line.COMBAT);
+        }
+    }
+
     private static final Logger LOGGER = LoggerFactory.getLogger("chaosstream-combat-goals");
 
     // ========== TARGET-VERTEILUNG (Anti-Zerg) ==========
@@ -401,6 +409,7 @@ public class CombatGoals {
             if (target != null) {
                 // Anti-Zerg: Registrierung erst beim Goal-Start (nicht in canStart - das leakte Counts)
                 registerAsAttacker(target);
+                speakCombat(worker);
 
                 worker.getLookControl().lookAt(target, 30.0f, 30.0f);
 
@@ -665,6 +674,7 @@ public class CombatGoals {
             if (target != null) {
                 // Anti-Zerg: Registrierung erst beim Goal-Start
                 registerAsAttacker(target);
+                speakCombat(worker);
 
                 // Öffne Türen im kleinen Radius (mit Cooldown)
                 maybeOpenDoors();

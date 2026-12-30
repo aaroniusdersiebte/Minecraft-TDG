@@ -6,6 +6,7 @@ import com.chaosstream.npc.NPCClass;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
 import com.chaosstream.npc.stats.XPManager;
+import com.chaosstream.speech.SpeechManager;
 import com.google.gson.JsonObject;
 
 /** Worker-NPCs: Spawn, Klasse, Level-Up, XP, Expedition. */
@@ -19,6 +20,7 @@ final class NpcCommands {
         registry.register("levelup_choice", NpcCommands::levelUpChoice);
         registry.register("specialize", NpcCommands::specialize);
         registry.register("award_xp", NpcCommands::awardXp);
+        registry.register("npc_say", NpcCommands::say); // MZ14
 
         registry.register("expedition_volunteer", call -> {
             String viewer = call.str("viewer_name", null);
@@ -130,6 +132,21 @@ final class NpcCommands {
             default -> "Kein lebender NPC gefunden.";
         };
         call.results().fail(call.commandId(), "specialize", viewer, error, message);
+    }
+
+    /** MZ14: {@code !say <Text>} als Sprechblase über dem eigenen NPC. */
+    private static void say(CommandCall call) {
+        String viewer = call.str("viewer_name", null);
+        if (viewer == null) {
+            ChaosMod.LOGGER.warn("npc_say command missing viewer_name");
+            return;
+        }
+        SpeechManager.SayResult result = SpeechManager.getInstance().say(viewer, call.str("message", ""));
+        if (result.reason() == null) {
+            call.results().success(call.commandId(), "npc_say", viewer, result.message());
+        } else {
+            call.results().fail(call.commandId(), "npc_say", viewer, result.reason(), result.message());
+        }
     }
 
     private static void awardXp(CommandCall call) {

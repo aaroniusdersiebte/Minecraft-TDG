@@ -57,7 +57,12 @@ public class CustomWorkerEntity extends PathAwareEntity {
     private static final TrackedData<Integer> DAYS_SURVIVED = DataTracker.registerData(
         CustomWorkerEntity.class, TrackedDataHandlerRegistry.INTEGER);
 
+    /** MZ14: Text der Sprechblase, leer = keine */
+    private static final TrackedData<String> SPEECH = DataTracker.registerData(
+        CustomWorkerEntity.class, TrackedDataHandlerRegistry.STRING);
+
     private static final int SYNC_INTERVAL_TICKS = 20;
+    private int speechTicks = 0;
 
     public CustomWorkerEntity(EntityType<? extends PathAwareEntity> entityType, World world) {
         super(entityType, world);
@@ -115,6 +120,9 @@ public class CustomWorkerEntity extends PathAwareEntity {
     @Override
     protected void mobTick() {
         super.mobTick();
+        if (speechTicks > 0 && --speechTicks == 0) {
+            this.dataTracker.set(SPEECH, "");
+        }
         if (this.age % SYNC_INTERVAL_TICKS == 0) {
             syncFromWorkerNPC(NPCManager.getInstance().getWorkerByEntityUUID(this.getUuid()));
         }
@@ -182,9 +190,24 @@ public class CustomWorkerEntity extends PathAwareEntity {
         this.dataTracker.startTracking(VETERAN_STARS, 0);
         this.dataTracker.startTracking(DAYS_SURVIVED, 0);
         this.dataTracker.startTracking(SEASON_WINS, 0);
+        this.dataTracker.startTracking(SPEECH, "");
+    }
+
+    /** MZ14: zeigt eine Sprechblase für {@code ticks} Ticks (Server). */
+    public void say(String text, int ticks) {
+        this.dataTracker.set(SPEECH, text);
+        this.speechTicks = ticks;
+    }
+
+    public boolean isSpeaking() {
+        return speechTicks > 0;
     }
 
     // ===== Getters (Client-Readable) =====
+
+    public String getSyncedSpeech() {
+        return this.dataTracker.get(SPEECH);
+    }
 
     public int getSyncedLevel() {
         return this.dataTracker.get(LEVEL);

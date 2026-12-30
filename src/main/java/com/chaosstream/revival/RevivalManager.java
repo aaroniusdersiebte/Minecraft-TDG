@@ -131,7 +131,11 @@ public class RevivalManager {
         if (spawnPos == null) spawnPos = entry.deathPos;
 
         NPCManager.getInstance().respawnNPC(world, spawnPos, entry.npc);
+        com.chaosstream.speech.SpeechManager.getInstance().event( // MZ14
+            NPCManager.getInstance().getEntityByWorkerUUID(entry.npc.getUuid()),
+            com.chaosstream.speech.SpeechManager.Line.RESCUE);
         com.chaosstream.overlay.NightSummary.onRevive();
+        com.chaosstream.recap.RecapManager.getInstance().recordRevive(); // MO8
 
         LOGGER.info("NPC wiederbelebt: {}", entry.npc.getViewerName());
         saveQueue();
@@ -176,6 +180,7 @@ public class RevivalManager {
                 // KRITISCH: Setze Worker-State auf DEAD
                 entry.npc.setState(com.chaosstream.npc.WorkerNPC.WorkerState.DEAD);
                 LOGGER.info("NPC {} ist permanent tot (Revival-Queue Reset)", entry.npc.getViewerName());
+                com.chaosstream.recap.RecapManager.getInstance().markPermanent(entry.npc.getViewerName()); // MO8
 
                 // Grabstein setzen, BEVOR NPCManager.saveNPCs() den DEAD-Worker verwirft
                 MinecraftServer server = ChaosMod.getServer();
@@ -381,7 +386,11 @@ public class RevivalManager {
 
         // Respawn NPC
         NPCManager.getInstance().respawnNPC(world, spawnPos, foundEntry.npc);
+        com.chaosstream.speech.SpeechManager.getInstance().event( // MZ14
+            NPCManager.getInstance().getEntityByWorkerUUID(foundEntry.npc.getUuid()),
+            com.chaosstream.speech.SpeechManager.Line.RESCUE);
         com.chaosstream.overlay.NightSummary.onRevive();
+        com.chaosstream.recap.RecapManager.getInstance().recordRevive(); // MO8
 
         // Visuelle Effekte: Totem-Partikel
         world.spawnParticles(

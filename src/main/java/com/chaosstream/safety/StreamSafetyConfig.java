@@ -1,8 +1,10 @@
 package com.chaosstream.safety;
 
+import com.chaosstream.speech.SpeechManager;
 import com.chaosstream.util.DataFiles;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import org.slf4j.Logger;
@@ -11,7 +13,9 @@ import org.slf4j.LoggerFactory;
 import java.io.File;
 import java.io.Reader;
 import java.io.Writer;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -39,6 +43,12 @@ public final class StreamSafetyConfig {
     public int maxChaosPerCommand = 50;
     /** Globaler Cooldown je Command-Typ in Sekunden (gilt für alle Zuschauer zusammen). */
     public Map<String, Integer> cooldownSeconds = defaultCooldowns();
+
+    // === MZ14 !say ===
+    public boolean sayEnabled = true;
+    public int sayMaxLength = 60;
+    public int sayCooldownSeconds = 30;
+    public List<String> sayBlockedWords = SpeechManager.defaultBlockedWords();
 
     // === MS1 Pause ===
     public int replayIntervalTicks = 40;   // 1 gepufferter Command alle 2 s
@@ -122,6 +132,14 @@ public final class StreamSafetyConfig {
         visualizerTimeoutSeconds = intOr(root, "visualizer_timeout_seconds", visualizerTimeoutSeconds, 5, 3600);
         if (root.has("backups_enabled")) backupsEnabled = root.get("backups_enabled").getAsBoolean();
         backupKeep = intOr(root, "backup_keep", backupKeep, 1, 100);
+        if (root.has("say_enabled")) sayEnabled = root.get("say_enabled").getAsBoolean();
+        sayMaxLength = intOr(root, "say_max_length", sayMaxLength, 10, 120);
+        sayCooldownSeconds = intOr(root, "say_cooldown_seconds", sayCooldownSeconds, 0, 3600);
+        if (root.has("say_blocked_words") && root.get("say_blocked_words").isJsonArray()) {
+            List<String> words = new ArrayList<>();
+            root.getAsJsonArray("say_blocked_words").forEach(word -> words.add(word.getAsString()));
+            sayBlockedWords = words;
+        }
         if (root.has("cooldown_seconds") && root.get("cooldown_seconds").isJsonObject()) {
             Map<String, Integer> map = new LinkedHashMap<>();
             for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("cooldown_seconds").entrySet()) {
@@ -155,6 +173,12 @@ public final class StreamSafetyConfig {
         root.addProperty("visualizer_timeout_seconds", visualizerTimeoutSeconds);
         root.addProperty("backups_enabled", backupsEnabled);
         root.addProperty("backup_keep", backupKeep);
+        root.addProperty("say_enabled", sayEnabled);
+        root.addProperty("say_max_length", sayMaxLength);
+        root.addProperty("say_cooldown_seconds", sayCooldownSeconds);
+        JsonArray words = new JsonArray();
+        sayBlockedWords.forEach(words::add);
+        root.add("say_blocked_words", words);
         return root;
     }
 

@@ -94,6 +94,8 @@ public class XPManager {
 
         // Kamera-Moment nur für das End-Level, nicht pro Zwischenstufe
         if (worker.getLevel() > levelBefore) {
+            com.chaosstream.speech.SpeechManager.getInstance().event(
+                npcManager.getEntityByWorkerUUID(workerUUID), com.chaosstream.speech.SpeechManager.Line.LEVELUP);
             com.chaosstream.util.CameraMoment.levelUp(
                 npcManager.getEntityByWorkerUUID(workerUUID), worker.getViewerName(), worker.getLevel());
         }

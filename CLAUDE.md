@@ -318,6 +318,7 @@ Hauptweg zwischen Mod und Visualizer; die Dateien unten bleiben als **Fallback**
 | `!class [rolle]` | 0 | Wechselt die Rolle (fighter/gatherer/crafter/healer) |
 | `!spec 1/2` | 0 | Spezialisierung ab Level 10 |
 | `!upgrade 1/2/3` | 0 | Waehlt Level-Up-Option |
+| `!say [text]` | 0 | Sprechblase über dem eigenen NPC |
 | `!points` | 0 | Zeigt Punktestand |
 | `!stats` / `!mynpc` | 0 | Eigener NPC: Klasse, Level, XP, Kills, Top-Stat, Status |
 | `!revive [npc]` | 10 | Wiederbelebt NPC |
@@ -479,6 +480,13 @@ Keine echten Rüstungs-Items anlegen (Attribute würden das Balancing ändern).
   oder nächste Welle ein, einmal je Nacht, `raid.max_active`/`max_waiting` in `chaos-balance.json`.
 - Kills an NPCs/Spielern/Golems zählen in `<welt>/chaosstream/raiders.json` (saisonübergreifend);
   `/chaos raid [join <name>|reset]`; `overlay-state.json → raid`. Wartende überleben keinen Neustart. `sim/` rechnet ohne.
+
+### Sprechblasen (MZ14, Paket `speech/`)
+- Kurze Sprüche bei Kampfbeginn, Level-Up, Tod, Wiederbelebung, Heilung unter 30 % HP (`SpeechManager.Line`);
+  Text als TrackedData an `CustomWorkerEntity.say`, gezeichnet in `CustomWorkerRenderer`.
+- `!say <Text>` → `npc_say {viewer_name, message}`: `SpeechFilter` (Links, Sperrwörter), Cooldown je Zuschauer.
+  Einstellungen `say_*` in `chaos-safety.json` (`say_enabled`, `say_max_length`, `say_cooldown_seconds`,
+  `say_blocked_words`), `/chaos safety reload`.
 
 ### Treue-Belohnung
 `ViewerLoyalty` zählt Streams pro Zuschauer in `viewer-loyalty.json` (neuer Stream nach 6h Pause; überlebt
