@@ -59,7 +59,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 | # | Thema | Kern | Aufw. |
 |---|---|---|---|
 | MO4 | Sound-Mischung prüfen | Viele parallele Sounds (Raid Horn, Wither, Portal-Ambient) können Stimme/Musik überdecken. → globale Lautstärke-Stufe in `chaos-settings.json`, Ambient-Portal-Sound abschaltbar | S |
-| MO5 | Partikel-Budget | 15+ Partikelarten dauerhaft (`ParticleEffectManager`) → FPS-Einbruch beim Encoding. Qualitätsstufe (niedrig/mittel/hoch), auf „niedrig“ keine Dauer-Portalpartikel | S |
 | MO6 | Clip-Marker | Boss, MVP, Game-Over mit Zeitstempel in `highlights.json` für den VOD-Schnitt | S |
 | MO7 | OBS-Szenensteuerung | Bei Boss/Game-Over/Kamera-Moment Szene oder Replay-Buffer über Visualizer/obs-websocket | M |
 | MO8 | Stream-Recap | Nach dem Stream Bild/Seite mit Nächten, MVPs, Toten für Discord | M |

@@ -4,7 +4,8 @@
   "package": "com.chaosstream.mixin",
   "compatibilityLevel": "JAVA_17",
   "mixins": [
-    "DoorPathfindingMixin"
+    "DoorPathfindingMixin",
+    "ServerWorldParticleMixin"
   ],
   "client": [],
   "injectors": {

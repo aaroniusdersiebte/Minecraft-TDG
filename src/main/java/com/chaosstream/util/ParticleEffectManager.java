@@ -29,6 +29,8 @@ public class ParticleEffectManager {
      * Tick-Methode für Partikel (wird jeden Tick aufgerufen, interne Drosselung)
      */
     public void tick(MinecraftServer server) {
+        // Partikel-Budget (MO5): NPC-Dauerfunken auf low aus, auf medium halber Takt
+        if (!ParticleBudget.ambientEnabled()) return;
         long globalTick = server.getTicks();
         NPCManager npcManager = NPCManager.getInstance();
         
@@ -47,7 +49,7 @@ public class ParticleEffectManager {
             }
             
             // Puls-Logik: 40 Ticks Zyklus (2 Sek)
-            int pulseCycle = 40;
+            int pulseCycle = 40 * ParticleBudget.ambientIntervalMultiplier();
             long offset = Math.abs(worker.getUuid().getMostSignificantBits()) % pulseCycle;
             long phase = (globalTick + offset) % pulseCycle;
 
