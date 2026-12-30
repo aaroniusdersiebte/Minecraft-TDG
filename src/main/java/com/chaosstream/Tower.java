@@ -109,7 +109,7 @@ public class Tower {
      * @return effektive Reichweite in Blöcken
      */
     public double getEffectiveRange() {
-        return type.getRange() * TowerLevelConfig.getRangeMultiplier(level);
+        return type.getRange() * TowerLevelConfig.getRangeMultiplier(level) * cardFactor(com.chaosstream.cards.CardEffect.TOWER_RANGE);
     }
 
     /**
@@ -118,7 +118,7 @@ public class Tower {
      * @return effektiver Schaden
      */
     public float getEffectiveDamage() {
-        return type.getDamage() * TowerLevelConfig.getDamageMultiplier(level);
+        return (float) (type.getDamage() * TowerLevelConfig.getDamageMultiplier(level) * cardFactor(com.chaosstream.cards.CardEffect.TOWER_DAMAGE));
     }
 
     /**
@@ -127,7 +127,13 @@ public class Tower {
      * @return effektiver Cooldown in Ticks
      */
     public int getEffectiveCooldown() {
-        return Math.max(1, (int) Math.round(type.getAttackCooldown() * TowerLevelConfig.getCooldownMultiplier(level)));
+        return Math.max(1, (int) Math.round(type.getAttackCooldown() * TowerLevelConfig.getCooldownMultiplier(level)
+            * cardFactor(com.chaosstream.cards.CardEffect.TOWER_COOLDOWN)));
+    }
+
+    /** MG9: Upgrade-Karten wirken nur auf schießende Türme. */
+    private double cardFactor(com.chaosstream.cards.CardEffect effect) {
+        return type == TowerType.ARCHER || type == TowerType.CANNON ? com.chaosstream.cards.CardEffects.factor(effect) : 1.0;
     }
 
     // ==================== MUNITIONS-SYSTEM ====================

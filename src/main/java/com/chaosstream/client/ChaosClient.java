@@ -63,6 +63,7 @@ public class ChaosClient implements ClientModInitializer {
 
             // Viewer-Event Log (rechts, unter Chaos-Liste)
             ViewerEventOverlay.getInstance().render(drawContext, tickDelta);
+            com.chaosstream.client.hud.UpgradeCardOverlay.getInstance().render(drawContext);
 
             // Surprise-Wheel (zentriert, bei Animation)
             SurpriseWheelOverlay.getInstance().render(drawContext, tickDelta);

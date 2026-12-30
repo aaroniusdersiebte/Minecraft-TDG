@@ -2,7 +2,10 @@ package com.chaosstream;
 
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.HostileEntity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.projectile.SmallFireballEntity;
 import net.minecraft.particle.ParticleTypes;
@@ -13,10 +16,25 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 
+import com.chaosstream.npc.entity.CustomWorkerEntity;
+
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class TowerAttackLogic {
     private final TowerManager towerManager;
+
+    // PERFORMANCE: Target-Cache pro Turm + Scan-Throttling
+    // (vorher: getEntitiesByClass pro Turm JEDEN Tick, auch ohne Ziele in der Nähe)
+    private final Map<Tower, HostileEntity> cachedTargets = new HashMap<>();
+    private final Map<Tower, Long> nextScanTime = new HashMap<>();
+    private static final int SCAN_INTERVAL = 5; // Ticks zwischen Ziel-Scans pro Turm
+    private static final int CACHE_CLEANUP_INTERVAL = 1200; // Stale Einträge alle 60s räumen
+
+    // PERFORMANCE: Save-Debouncing (vorher: Disk-Write bei jeder Munitionsänderung)
+    private boolean saveDirty = false;
+    private static final int SAVE_INTERVAL = 600; // 30 Sekunden
 
     public TowerAttackLogic(TowerManager towerManager) {
         this.towerManager = towerManager;
@@ -27,7 +45,13 @@ public class TowerAttackLogic {
      * Called every server tick
      */
     public void tick(ServerWorld world) {
-        boolean ammoChanged = false;
+        long now = world.getTime();
+
+        // Stale Cache-Einträge (abgerissene Türme) periodisch räumen
+        if (now % CACHE_CLEANUP_INTERVAL == 0) {
+            cachedTargets.clear();
+            nextScanTime.clear();
+        }
 
         for (Tower tower : towerManager.getAllTowers()) {
             // Tick cooldown
@@ -44,8 +68,14 @@ public class TowerAttackLogic {
                 continue;
             }
 
-            // Find target
-            HostileEntity target = findNearestTarget(world, tower);
+            // Support-Türme (Heiler/Rüstung) buffen statt anzugreifen
+            if (tower.getType().getCategory() == TowerCategory.SUPPORT) {
+                processSupportPulse(world, tower);
+                continue;
+            }
+
+            // Find target (gecacht + throttled)
+            HostileEntity target = getTarget(world, tower, now);
             if (target == null) {
                 continue;
             }
@@ -55,16 +85,67 @@ public class TowerAttackLogic {
 
             // Consume ammo after successful attack
             tower.consumeAmmo();
-            ammoChanged = true;
+            saveDirty = true;
 
             // Reset cooldown
             tower.resetCooldown();
         }
 
-        // Save tower state if ammo changed
-        if (ammoChanged) {
+        // Debounced Save: nur alle SAVE_INTERVAL Ticks (Server-Stop speichert separat)
+        if (saveDirty && now % SAVE_INTERVAL == 0) {
+            saveDirty = false;
             towerManager.save();
         }
+    }
+
+    /**
+     * Liefert das Ziel für einen Turm: revalidiert den Cache, scannt sonst
+     * höchstens alle SCAN_INTERVAL Ticks neu.
+     */
+    private HostileEntity getTarget(ServerWorld world, Tower tower, long now) {
+        // Cache-Hit: Ziel lebt noch und ist in Reichweite?
+        HostileEntity cached = cachedTargets.get(tower);
+        if (cached != null) {
+            if (cached.isAlive() && !cached.isRemoved() && isInRange(tower, cached)) {
+                return cached;
+            }
+            cachedTargets.remove(tower);
+        }
+
+        // Scan-Throttle
+        Long next = nextScanTime.get(tower);
+        if (next != null && now < next) {
+            return null;
+        }
+        nextScanTime.put(tower, now + SCAN_INTERVAL);
+
+        HostileEntity found = findNearestTarget(world, tower);
+        if (found != null) {
+            cachedTargets.put(tower, found);
+        }
+        return found;
+    }
+
+    private boolean isInRange(Tower tower, HostileEntity target) {
+        BlockPos towerPos = tower.getPosition();
+        double range = getEffectiveRange(tower);
+        return target.squaredDistanceTo(
+            towerPos.getX() + 0.5, towerPos.getY() + 2.0, towerPos.getZ() + 0.5) <= range * range;
+    }
+
+    /**
+     * Basis-Reichweite aus TowerType inkl. Stufen-Bonus (MG5), plus Wachturm-Bonus für Cannon-Türme in Wachturm-Nähe
+     * (siehe WatchtowerManager.isWithinBuffRadius). Mutiert nicht das gemeinsame TowerType-Enum.
+     */
+    private double getEffectiveRange(Tower tower) {
+        double base = tower.getEffectiveRange();
+        if (tower.getType() != TowerType.CANNON) return base;
+
+        WatchtowerManager watchtowerManager = ChaosMod.getWatchtowerManager();
+        if (watchtowerManager != null && watchtowerManager.isWithinBuffRadius(tower.getPosition())) {
+            return base + WatchtowerManager.CANNON_RANGE_BONUS;
+        }
+        return base;
     }
 
     /**
@@ -88,7 +169,7 @@ public class TowerAttackLogic {
                 null, pos,
                 SoundEvents.BLOCK_DISPENSER_FAIL,
                 SoundCategory.BLOCKS,
-                0.5f, 1.5f
+                com.chaosstream.util.SoundMix.v(0.5f), 1.5f
         );
     }
 
@@ -97,7 +178,7 @@ public class TowerAttackLogic {
      */
     private HostileEntity findNearestTarget(ServerWorld world, Tower tower) {
         BlockPos towerPos = tower.getPosition();
-        double range = tower.getType().getRange();
+        double range = getEffectiveRange(tower);
 
         // Create search box
         Box searchBox = new Box(towerPos).expand(range);
@@ -130,6 +211,73 @@ public class TowerAttackLogic {
     }
 
     /**
+     * Puls für Support-Türme (Heiler/Rüstung): buffed Spieler + Worker-NPCs im Radius,
+     * unabhängig von Monster-Zielen.
+     */
+    private void processSupportPulse(ServerWorld world, Tower tower) {
+        TowerType type = tower.getType();
+        BlockPos towerPos = tower.getPosition();
+        Box auraBox = new Box(towerPos).expand(tower.getEffectiveRange());
+
+        List<LivingEntity> allies = world.getEntitiesByClass(
+                LivingEntity.class,
+                auraBox,
+                entity -> entity.isAlive() && (entity instanceof PlayerEntity || entity instanceof CustomWorkerEntity)
+        );
+
+        if (allies.isEmpty()) {
+            return;
+        }
+
+        for (LivingEntity ally : allies) {
+            if (type == TowerType.HEALER) {
+                if (ally.getHealth() < ally.getMaxHealth()) {
+                    ally.heal(tower.getEffectiveDamage());
+                }
+            } else if (type == TowerType.ARMORER) {
+                ally.addStatusEffect(new StatusEffectInstance(
+                        StatusEffects.RESISTANCE, tower.getEffectiveCooldown() + 20, getArmorerAmplifier(tower), false, false));
+            }
+        }
+
+        spawnSupportPulseEffects(world, tower, type == TowerType.HEALER ? ParticleTypes.HEART : ParticleTypes.ENCHANTED_HIT);
+
+        tower.consumeAmmo();
+        saveDirty = true;
+        tower.resetCooldown();
+    }
+
+    /**
+     * Resistance-Stufe des Rüstungsturms: ab TowerLevelConfig.ARMORER_BONUS_AMPLIFIER_LEVEL +1
+     */
+    private int getArmorerAmplifier(Tower tower) {
+        int amplifier = tower.getType().getEffectAmplifier();
+        if (tower.getLevel() >= TowerLevelConfig.ARMORER_BONUS_AMPLIFIER_LEVEL) {
+            amplifier++;
+        }
+        return amplifier;
+    }
+
+    /**
+     * Visual feedback for a support tower pulse
+     */
+    private void spawnSupportPulseEffects(ServerWorld world, Tower tower, net.minecraft.particle.ParticleEffect particle) {
+        BlockPos pos = tower.getPosition();
+        world.spawnParticles(
+                particle,
+                pos.getX() + 0.5, pos.getY() + 4.0, pos.getZ() + 0.5,
+                12, 1.0, 0.5, 1.0, 0.05
+        );
+
+        world.playSound(
+                null, pos,
+                SoundEvents.BLOCK_BEACON_AMBIENT,
+                SoundCategory.BLOCKS,
+                com.chaosstream.util.SoundMix.v(0.6f), 1.2f
+        );
+    }
+
+    /**
      * Attack a target
      */
     private void attackTarget(ServerWorld world, Tower tower, HostileEntity target) {
@@ -145,6 +293,12 @@ public class TowerAttackLogic {
         }
     }
 
+    /** MG9: Karte "Brandtürme" setzt getroffene Gegner in Brand. */
+    private static void igniteByCard(LivingEntity target) {
+        int seconds = com.chaosstream.cards.CardEffects.flat(com.chaosstream.cards.CardEffect.TOWER_FIRE);
+        if (seconds > 0) target.setOnFireFor(seconds);
+    }
+
     /**
      * Fire an arrow from archer tower
      */
@@ -158,7 +312,7 @@ public class TowerAttackLogic {
 
         // Create arrow
         ArrowEntity arrow = new ArrowEntity(world, startPos.x, startPos.y, startPos.z);
-        arrow.setDamage(tower.getType().getDamage());
+        arrow.setDamage(tower.getEffectiveDamage());
         arrow.setCritical(false);
         arrow.pickupType = ArrowEntity.PickupPermission.DISALLOWED;
 
@@ -172,6 +326,7 @@ public class TowerAttackLogic {
 
         // Spawn arrow
         world.spawnEntity(arrow);
+        igniteByCard(target);
 
         // Shooting particles (enchant + crit)
         for (int i = 0; i < 5; i++) {
@@ -198,7 +353,7 @@ public class TowerAttackLogic {
                 towerPos,
                 SoundEvents.ENTITY_ARROW_SHOOT,
                 SoundCategory.BLOCKS,
-                1.0f,
+                com.chaosstream.util.SoundMix.v(1.0f),
                 1.0f
         );
     }
@@ -268,7 +423,7 @@ public class TowerAttackLogic {
                 towerPos,
                 SoundEvents.ENTITY_GHAST_SHOOT,
                 SoundCategory.BLOCKS,
-                1.0f,
+                com.chaosstream.util.SoundMix.v(1.0f),
                 0.8f
         );
 
@@ -277,7 +432,7 @@ public class TowerAttackLogic {
                 towerPos,
                 SoundEvents.BLOCK_FIRE_AMBIENT,
                 SoundCategory.BLOCKS,
-                0.5f,
+                com.chaosstream.util.SoundMix.v(0.5f),
                 1.2f
         );
     }
@@ -291,10 +446,11 @@ public class TowerAttackLogic {
         }
 
         TowerType type = tower.getType();
-        float damage = type.getDamage();
+        float damage = tower.getEffectiveDamage();
 
         // Damage primary target
         primaryTarget.damage(world.getDamageSources().explosion(null, null), damage);
+        igniteByCard(primaryTarget);
 
         // AoE damage
         if (type.hasAoE()) {
@@ -310,6 +466,7 @@ public class TowerAttackLogic {
             for (LivingEntity entity : nearbyEntities) {
                 if (entity instanceof HostileEntity) {
                     entity.damage(world.getDamageSources().explosion(null, null), damage * 0.5f);
+                    igniteByCard(entity);
                 }
             }
 
@@ -328,7 +485,7 @@ public class TowerAttackLogic {
                     BlockPos.ofFloored(targetPos),
                     SoundEvents.ENTITY_GENERIC_EXPLODE,
                     SoundCategory.HOSTILE,
-                    1.0f,
+                    com.chaosstream.util.SoundMix.v(1.0f),
                     1.0f
             );
         }

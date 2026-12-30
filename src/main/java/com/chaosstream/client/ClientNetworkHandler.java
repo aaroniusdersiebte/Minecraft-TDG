@@ -1,27 +1,42 @@
 package com.chaosstream.client;
 
+import com.chaosstream.client.hud.BaseUpgradeDataCache;
 import com.chaosstream.client.hud.ChaosListOverlay;
 import com.chaosstream.client.hud.FollowerModeIndicator;
 import com.chaosstream.client.hud.NPCDetailData;
 import com.chaosstream.client.hud.PlayerXPOverlay;
 import com.chaosstream.client.hud.SpeedMeterOverlay;
 import com.chaosstream.client.hud.ViewerEventOverlay;
+import com.chaosstream.network.BaseUpgradeDataPacket;
+import com.chaosstream.network.ChaosCommandStatePacket;
 import com.chaosstream.network.EconomyDataPacket;
 import com.chaosstream.network.ChaosDataPacket;
 import com.chaosstream.network.ChaosFactorPacket;
+import com.chaosstream.network.ExecuteChaosCommandPacket;
 import com.chaosstream.network.FollowerModePacket;
+import com.chaosstream.network.NetworkHandler;
 import com.chaosstream.network.NPCActionPacket;
 import com.chaosstream.network.OpenNPCScreenPacket;
 import com.chaosstream.network.PlayerStatsPacket;
 import com.chaosstream.network.VillageDataPacket;
 import com.chaosstream.network.FollowNPCPacket;
+import com.chaosstream.network.MapDataPacket;
+import com.chaosstream.network.PatrolCommandPacket;
+import com.chaosstream.network.RequestMapDataPacket;
+import com.chaosstream.network.RequestVillageDataPacket;
+import com.chaosstream.network.TowerUpgradePacket;
+import com.chaosstream.network.ExpeditionDataPacket;
+import com.chaosstream.network.RequestExpeditionDataPacket;
+import com.chaosstream.network.SendExpeditionPacket;
 import com.chaosstream.network.ResourceFlowDataPacket;
 import com.chaosstream.network.RequestResourceFlowPacket;
 import com.chaosstream.network.RequestEconomyDataPacket;
+import com.chaosstream.network.RequestCommandStatePacket;
 import com.chaosstream.network.RequestNPCDetailPacket;
 import com.chaosstream.network.SpeedModePacket;
 import com.chaosstream.network.ViewerEventPacket;
 import com.chaosstream.network.SurpriseAnimationPacket;
+import com.chaosstream.network.BossAnimationPacket;
 import com.chaosstream.client.hud.SurpriseWheelOverlay;
 import io.netty.buffer.Unpooled;
 import net.fabricmc.api.EnvType;
@@ -29,9 +44,11 @@ import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.network.PacketByteBuf;
+import net.minecraft.util.math.BlockPos;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -106,14 +123,14 @@ public class ClientNetworkHandler {
             }
         );
 
-        // Follower-Modus Receiver (für HUD-Icon)
+        // Follower-Modus Receiver (für HUD)
         ClientPlayNetworking.registerGlobalReceiver(
             FollowerModePacket.ID,
             (client, handler, buf, responseSender) -> {
                 FollowerModePacket packet = FollowerModePacket.read(buf);
 
                 client.execute(() -> {
-                    FollowerModeIndicator.getInstance().setMode(packet.isAggressive, packet.followerCount);
+                    FollowerModeIndicator.getInstance().setMode(packet.isAggressive, packet.followers);
                     LOGGER.debug("Follower-Modus aktualisiert: {} ({} Follower)",
                         packet.isAggressive ? "AGGRESSIVE" : "DEFENSIVE", packet.followerCount);
                 });
@@ -137,7 +154,44 @@ public class ClientNetworkHandler {
             }
         );
 
+        // Map-Daten Receiver (für MAP-Tab im Village Terminal)
+        ClientPlayNetworking.registerGlobalReceiver(
+            MapDataPacket.ID,
+            (client, handler, buf, responseSender) -> {
+                MapDataPacket packet = MapDataPacket.read(buf);
+
+                client.execute(() -> {
+                    if (client.currentScreen instanceof VillageTerminalScreen screen) {
+                        screen.updateMapData(packet);
+                    }
+                });
+            }
+        );
+
+        // Expeditions-Daten Receiver (für EXPEDITION-Tab im Village Terminal)
+        ClientPlayNetworking.registerGlobalReceiver(
+            ExpeditionDataPacket.ID,
+            (client, handler, buf, responseSender) -> {
+                ExpeditionDataPacket packet = ExpeditionDataPacket.read(buf);
+
+                client.execute(() -> {
+                    if (client.currentScreen instanceof VillageTerminalScreen screen) {
+                        screen.updateExpeditionData(packet);
+                    }
+                });
+            }
+        );
+
         // Viewer-Event Receiver (für Event-Log Overlay)
+        // MG9: Upgrade-Karten
+        ClientPlayNetworking.registerGlobalReceiver(
+            com.chaosstream.network.CardStatePacket.ID,
+            (client, handler, buf, responseSender) -> {
+                String json = com.chaosstream.network.CardStatePacket.read(buf).json;
+                client.execute(() -> com.chaosstream.client.hud.UpgradeCardOverlay.getInstance().update(json));
+            }
+        );
+
         ClientPlayNetworking.registerGlobalReceiver(
             ViewerEventPacket.ID,
             (client, handler, buf, responseSender) -> {
@@ -169,6 +223,21 @@ public class ClientNetworkHandler {
             }
         );
 
+        // Boss-Animation Receiver (für Boss-Auswahl-Rad, Wave 5)
+        ClientPlayNetworking.registerGlobalReceiver(
+            BossAnimationPacket.ID,
+            (client, handler, buf, responseSender) -> {
+                BossAnimationPacket packet = BossAnimationPacket.read(buf);
+
+                client.execute(() -> {
+                    SurpriseWheelOverlay.getInstance().startBossAnimation(
+                        packet.resultIndex, packet.seed
+                    );
+                    LOGGER.debug("Boss-Animation gestartet: Index {}", packet.resultIndex);
+                });
+            }
+        );
+
         // Player-Stats Receiver (XP-Leiste + Upgrade-Screen)
         ClientPlayNetworking.registerGlobalReceiver(
             PlayerStatsPacket.ID,
@@ -184,6 +253,21 @@ public class ClientNetworkHandler {
             }
         );
 
+        // Base-Upgrade Receiver (Base-Status + Upgrade-Screen)
+        ClientPlayNetworking.registerGlobalReceiver(
+            BaseUpgradeDataPacket.ID,
+            (client, handler, buf, responseSender) -> {
+                BaseUpgradeDataPacket packet = BaseUpgradeDataPacket.read(buf);
+                client.execute(() -> {
+                    BaseUpgradeDataCache.getInstance().update(packet);
+                    // Upgrade-Screen live aktualisieren wenn offen
+                    if (client.currentScreen instanceof com.chaosstream.client.screen.BaseUpgradeScreen) {
+                        client.setScreen(new com.chaosstream.client.screen.BaseUpgradeScreen(packet));
+                    }
+                });
+            }
+        );
+
         // NPC-Detail-Screen Receiver (Rechtsklick auf NPC)
         ClientPlayNetworking.registerGlobalReceiver(
             OpenNPCScreenPacket.ID,
@@ -192,6 +276,20 @@ public class ClientNetworkHandler {
 
                 client.execute(() -> {
                     openNPCDetailScreen(client, packet);
+                });
+            }
+        );
+
+        // Command-State Receiver (für COMMANDS-Tab im Village Terminal)
+        ClientPlayNetworking.registerGlobalReceiver(
+            ChaosCommandStatePacket.ID,
+            (client, handler, buf, responseSender) -> {
+                ChaosCommandStatePacket packet = ChaosCommandStatePacket.read(buf);
+
+                client.execute(() -> {
+                    if (client.currentScreen instanceof VillageTerminalScreen screen) {
+                        screen.updateCommandState(packet);
+                    }
                 });
             }
         );
@@ -218,11 +316,37 @@ public class ClientNetworkHandler {
     }
 
     /**
-     * Aktualisiert GUI mit Village-Daten (nicht mehr benötigt - behalten für eventuelle zukünftige Nutzung)
+     * Aktualisiert GUI mit Village-Daten (TÜRME-Tab im Village Terminal)
      */
     private static void updateGuiWithVillageData(MinecraftClient client, VillageDataPacket packet) {
         LOGGER.debug("Village-Daten empfangen (Core HP: {}/{}, Towers: {})",
             packet.coreHP, packet.coreMaxHP, packet.towers.size());
+        if (client.currentScreen instanceof VillageTerminalScreen screen) {
+            screen.updateVillageData(packet);
+        }
+    }
+
+    /**
+     * Fordert Village-Daten (Core + Türme inkl. Upgrade-Infos) vom Server an
+     */
+    public static void requestVillageData() {
+        RequestVillageDataPacket packet = new RequestVillageDataPacket();
+        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        packet.write(buf);
+        ClientPlayNetworking.send(RequestVillageDataPacket.ID, buf);
+    }
+
+    /**
+     * Sendet Turm-Upgrade-Anfrage an Server (MG5). Server validiert Berechtigung/Ressourcen selbst.
+     *
+     * @param towerId ID des Turms
+     */
+    public static void sendTowerUpgrade(UUID towerId) {
+        TowerUpgradePacket packet = new TowerUpgradePacket(towerId);
+        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        packet.write(buf);
+        ClientPlayNetworking.send(TowerUpgradePacket.ID, buf);
+        LOGGER.debug("Turm-Upgrade angefragt: {}", towerId);
     }
 
     /**
@@ -258,6 +382,70 @@ public class ClientNetworkHandler {
         packet.write(buf);
         ClientPlayNetworking.send(RequestEconomyDataPacket.ID, buf);
         LOGGER.debug("Economy-Daten angefordert");
+    }
+
+    /**
+     * Fordert Map-Daten vom Server an (für MAP-Tab)
+     */
+    public static void requestMapData() {
+        RequestMapDataPacket packet = new RequestMapDataPacket();
+        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        packet.write(buf);
+        ClientPlayNetworking.send(RequestMapDataPacket.ID, buf);
+    }
+
+    /**
+     * Fordert Expeditions-Daten vom Server an (für EXPEDITION-Tab)
+     */
+    public static void requestExpeditionData() {
+        RequestExpeditionDataPacket packet = new RequestExpeditionDataPacket();
+        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        packet.write(buf);
+        ClientPlayNetworking.send(RequestExpeditionDataPacket.ID, buf);
+    }
+
+    /**
+     * Schickt ausgewählte Freiwillige auf eine Quest (EXPEDITION-Tab, Losschicken-Button)
+     */
+    public static void sendExpedition(List<UUID> workerUuids, String questName) {
+        SendExpeditionPacket packet = new SendExpeditionPacket(workerUuids, questName);
+        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        packet.write(buf);
+        ClientPlayNetworking.send(SendExpeditionPacket.ID, buf);
+    }
+
+    /**
+     * Schickt einen Worker-NPC zu einem Zielpunkt (Klick im MAP-Tab)
+     */
+    public static void sendPatrolCommand(UUID workerUUID, BlockPos target) {
+        PatrolCommandPacket packet = new PatrolCommandPacket(workerUUID, target);
+        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        packet.write(buf);
+        ClientPlayNetworking.send(PatrolCommandPacket.ID, buf);
+        LOGGER.debug("Patrol-Command gesendet: Worker={}, Ziel={}", workerUUID, target);
+    }
+
+    /**
+     * Fordert Command-State-Daten vom Server an (für COMMANDS-Tab)
+     */
+    public static void requestCommandState() {
+        RequestCommandStatePacket packet = new RequestCommandStatePacket();
+        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        packet.write(buf);
+        ClientPlayNetworking.send(RequestCommandStatePacket.ID, buf);
+        LOGGER.debug("Command-State angefordert");
+    }
+
+    /**
+     * Führt einen /chaos-Subcommand über das COMMANDS-Tab aus.
+     * @param argsString alles nach "chaos ", z.B. "add 50" oder "waves on"
+     */
+    public static void sendExecuteCommand(String argsString) {
+        ExecuteChaosCommandPacket packet = new ExecuteChaosCommandPacket(argsString);
+        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        packet.write(buf);
+        ClientPlayNetworking.send(ExecuteChaosCommandPacket.ID, buf);
+        LOGGER.debug("Chaos-Command ausgeführt: {}", argsString);
     }
 
     /**
@@ -322,6 +510,11 @@ public class ClientNetworkHandler {
         data.stats = packet.stats;
         data.inventory = packet.inventory;
         data.cooldownEndMs = packet.cooldownEndMs;
+
+        // Zeitlupe nur beim tatsächlichen Öffnen auslösen, nicht bei Live-Refreshes
+        if (!(client.currentScreen instanceof NPCDetailScreen)) {
+            ClientPlayNetworking.send(NetworkHandler.TRIGGER_SLOWMO_PACKET_ID, new PacketByteBuf(Unpooled.buffer()));
+        }
 
         // Screen öffnen
         client.setScreen(new NPCDetailScreen(data));
