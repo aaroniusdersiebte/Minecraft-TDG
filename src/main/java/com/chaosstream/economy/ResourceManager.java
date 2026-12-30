@@ -171,37 +171,6 @@ public class ResourceManager {
         saveResources();
     }
 
-    /**
-     * Berechnet Produktionsraten (Ressourcen pro Minute)
-     * Basierend auf Worker-Count und Output-Raten
-     */
-    public Map<ResourceType, Double> calculateProductionRates() {
-        Map<ResourceType, Double> rates = new HashMap<>();
-
-        // Alle Ressourcen mit 0 initialisieren
-        for (ResourceType type : ResourceType.values()) {
-            rates.put(type, 0.0);
-        }
-
-        // Worker-Count holen
-        Map<NPCClass, Integer> workerCounts = NPCManager.getInstance().getWorkerCountByClass();
-
-        // RESOURCE_GENERATION_INTERVAL = 2400 Ticks = 2 Minuten
-        double generationsPerMinute = 0.5;
-        for (Map.Entry<NPCClass, Integer> entry : workerCounts.entrySet()) {
-            if (!entry.getKey().isCollector()) continue;
-            for (ResourceType type : ResourceType.values()) {
-                if (!type.isRawResource()) continue;
-                int output = BalanceConfig.get().getInt("classes." + entry.getKey().toCommandString()
-                    + ".output." + type.name().toLowerCase(Locale.ROOT));
-                rates.merge(type, entry.getValue() * output * generationsPerMinute, Double::sum);
-            }
-        }
-
-        // Munition kommt aus der Produktionskette (hier nicht geschätzt)
-        return rates;
-    }
-
     // === Persistenz ===
 
     public void saveResources() {

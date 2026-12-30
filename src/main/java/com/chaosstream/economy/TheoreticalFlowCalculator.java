@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * Features:
  * - Echtzeit-Berechnung basierend auf gespawnten NPCs
- * - Follower werden ausgeschlossen (produzieren keine Ressourcen)
+ * - Follower und Expeditions-NPCs werden ausgeschlossen (wie in ResourceManager.generateResources)
  * - 10-Sekunden-Verzögerung nach Klassenwechsel
  */
 public class TheoreticalFlowCalculator {
@@ -137,6 +137,7 @@ public class TheoreticalFlowCalculator {
         for (WorkerNPC worker : npcManager.getAllWorkers()) {
             if (worker.getState() != WorkerNPC.WorkerState.ACTIVE) continue;
             if (worker.isFollowing()) continue;
+            if (worker.isOnExpedition()) continue;
             if (isInClassChangeCooldown(worker.getUuid())) continue;
 
             counts.merge(worker.getNpcClass(), 1, Integer::sum);

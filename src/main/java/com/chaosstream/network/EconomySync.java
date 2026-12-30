@@ -102,7 +102,7 @@ final class EconomySync {
             }
 
             // 3. Berechne Produktionsraten
-            Map<ResourceType, Double> productionRates = resourceManager.calculateProductionRates();
+            Map<ResourceType, Double> productionRates = TheoreticalFlowCalculator.getInstance().calculateProductionRates();
 
             // 4. Erstelle Packet und schreibe in Buffer
             EconomyDataPacket packet = new EconomyDataPacket(resources, workers, productionRates);

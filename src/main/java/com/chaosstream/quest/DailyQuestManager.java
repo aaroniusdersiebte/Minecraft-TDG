@@ -8,6 +8,7 @@ import com.chaosstream.WallBlueprintManager;
 import com.chaosstream.config.BalanceConfig;
 import com.chaosstream.economy.ResourceManager;
 import com.chaosstream.economy.ResourceType;
+import com.chaosstream.economy.TheoreticalFlowCalculator;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
 import com.chaosstream.npc.stats.XPManager;
@@ -115,7 +116,7 @@ public final class DailyQuestManager {
             if (sides[i].missing() > sides[worstSide].missing()) worstSide = i;
         }
         List<ResourceType> produced = new ArrayList<>();
-        ResourceManager.getInstance().calculateProductionRates().forEach((type, rate) -> {
+        TheoreticalFlowCalculator.getInstance().calculateProductionRates().forEach((type, rate) -> {
             if (type.isRawResource() && rate > 0) produced.add(type);
         });
 
@@ -146,7 +147,7 @@ public final class DailyQuestManager {
                     + config.getInt("quests.kills.per_night") * vm.getDaysSurvived()));
             case STOCK -> {
                 ResourceType resource = produced.get(random.nextInt(produced.size()));
-                double rate = ResourceManager.getInstance().calculateProductionRates().get(resource);
+                double rate = TheoreticalFlowCalculator.getInstance().calculateProductionRates().get(resource);
                 int stock = ResourceManager.getInstance().getResourceCount(resource);
                 int amount = Math.max(config.getInt("quests.stock.min_amount"),
                     (int) Math.ceil(rate * config.getInt("quests.stock.production_minutes")));
