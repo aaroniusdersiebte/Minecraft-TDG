@@ -19,7 +19,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 | # | Thema | Kern | Aufw. |
 |---|---|---|---|
 | MB12 | /chaos ohne Rechteprüfung | Kein `.requires()` in `CommandHandler`/`StreamSafety`: jeder Mitspieler kann panic, newvillage, clearnpcs. Ebenso Pakete NPCAction/Patrol/Expedition/SlowMo. Prüfung: Level 2 ODER Server-Host, an jeder `chaos`-Registrierung | S |
-| MB14 | ⚠️ Klassen-XP wird vervielfacht | `ResourceManager.awardXPToClass` gibt jedem NPC die XP der ganzen Klasse (auch Followern/Expedition). Aufteilen verlangsamt das Leveln → Balancing entscheiden | S |
 | MB15 | Ressourcen-Raten 60× zu hoch | `ResourceManager.calculateProductionRates` rechnet 30 statt 0,5/min (`NetworkHandler.java:344`) → Methode löschen, `TheoreticalFlowCalculator` nutzen (dort Rüstung doppelt halbiert, Köche je 5 statt 5 gesamt) | S |
 | MB16 | ⚠️ Verarbeiter sind wirkungslos | `ProductionChain` läuft ohne Koch/Schmied/Bastler/Alchemist und verbraucht alles Stein/Eisen/Gold/Holz → Turm-Upgrades kaum ansparbar. Kapazität je Verarbeiter + Mindestreserve | M |
 | MB17 | Command-Durchsatz und Start-Blockade | `Thread.sleep(300)` je Datei (~3/s), `processExistingFiles` blockiert den Server-Start, `OVERFLOW` ohne Neu-Scan. Visualizer schreibt tmp+rename, Mod scannt nach | S |
