@@ -47,7 +47,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 ### 1.4 Gameplay & Balancing
 | # | Thema | Kern | Aufw. |
 |---|---|---|---|
-| MG9 | ⚠️ Upgrade-Karten zwischen Nächten | Morgens 3 Karten (z. B. „Türme +Feuer, aber Creeper schneller“), Chat stimmt ab, Effekte stapeln sich | M |
 | MG10 | ⚠️ Rework: Wirtschaft verschlanken | 12 Klassen / viele Ressourcen → 4 Rollen (Kämpfer, Sammler, Handwerker, Heiler) mit Spezialisierung ab Level 10 | L |
 | MG11 | Fallen und Mauerbau sichtbar | Baumeister setzen Stacheln, Barrikaden, Teerfelder; Chat wählt den Sektor | M |
 | MG12 | Tagesaufträge | Pro Tag ein Ziel (z. B. „Mauer Ost auf 100 %“, „kein NPC-Tod“) mit Belohnung | M |
