@@ -391,6 +391,10 @@ public class SpawnHandler {
         spawnQueue.add(new SpawnCommand() {
             @Override
             public void execute(MinecraftServer server) {
+                // MS2: max_tnt_count 0 = TNT aus (gilt auch fürs Glücksrad, das ohne FileWatcher spawnt)
+                int maxTnt = com.chaosstream.safety.StreamSafetyConfig.get().maxTntCount;
+                if (maxTnt <= 0) return;
+
                 ServerPlayerEntity player = getPlayer(server, playerName);
                 if (player == null) return;
 
@@ -409,7 +413,7 @@ public class SpawnHandler {
 
                 // Spawn TNT entities
                 // MS2: Obergrenze aus chaos-safety.json (FileWatcher klemmt bereits, hier zur Sicherheit)
-                int actualCount = Math.max(1, Math.min(count, com.chaosstream.safety.StreamSafetyConfig.get().maxTntCount));
+                int actualCount = Math.max(1, Math.min(count, maxTnt));
                 for (int i = 0; i < actualCount; i++) {
                     BlockPos pos = findSafeSpawnPosition(world, playerPos.up(5), 2);
 

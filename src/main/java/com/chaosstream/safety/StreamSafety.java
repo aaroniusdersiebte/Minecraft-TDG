@@ -108,6 +108,11 @@ public final class StreamSafety {
     public static boolean intercept(String command, JsonObject data) {
         String cmd = command.toLowerCase();
         StreamSafetyConfig cfg = StreamSafetyConfig.get();
+        if (CommandGuard.isDisabled(cmd, cfg)) { // vor Pause-Puffer und Cooldown
+            CommandResultManager.getInstance().fail(str(data, "command_id"), cmd, viewerOf(data), "tnt_disabled",
+                "TNT ist in diesem Stream abgeschaltet.");
+            return true;
+        }
         CommandGuard.clamp(cmd, data, cfg);
 
         if (PauseController.bufferIfPaused(cmd, data)) return true;

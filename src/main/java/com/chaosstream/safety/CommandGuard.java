@@ -44,6 +44,11 @@ public final class CommandGuard {
         }
     }
 
+    /** @return true = per Konfig abgeschaltet (z. B. {@code max_tnt_count: 0}), Command abweisen */
+    public static boolean isDisabled(String command, StreamSafetyConfig cfg) {
+        return "spawn_tnt".equals(command) && cfg.maxTntCount <= 0;
+    }
+
     /**
      * Prüft und belegt den globalen Cooldown.
      *

@@ -31,7 +31,7 @@ Vor jedem Stream einmal von oben nach unten. Dauer ca. 5 Minuten.
 ## 5. Einstellungen (`chaos-safety.json` im Server-Root, `/chaos safety reload`)
 | Schlüssel | Standard | Wirkung |
 |---|---|---|
-| `max_tnt_count` | 5 | TNT pro Befehl |
+| `max_tnt_count` | 5 | TNT pro Befehl; `0` = TNT aus (Befehl abgewiesen, Punkte zurück) |
 | `min_tnt_fuse_ticks` / `max_tnt_fuse_ticks` | 40 / 120 | Zündzeit (20 Ticks = 1 s) |
 | `min_teleport_radius` / `max_teleport_radius` | 60 / 300 | Teleport-Weite in Blöcken |
 | `max_buff_duration_seconds` / `max_buff_amplifier` | 120 / 2 | Buffs |

@@ -61,7 +61,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 
 | # | Thema | Befund → Vorschlag | Aufw. |
 |---|---|---|---|
-| VS6 | max_tnt_count = 0 schaltet TNT nicht ab | StreamSafetyConfig.apply erlaubt max_tnt_count 0, CommandGuard.clamp (CommandGuard.java, Fall spawn_tnt) hebt die Grenze mit Math.max(1, …) wieder auf 1. → Bei 0 den Command abweisen (mit Punkte-Erstattung) oder Untergrenze der Konfig auf 1 setzen. | S |
 | VS10 | Turm-Tick läuft pro geladener Welt mehrfach | In ChaosMod wird towerAttackLogic.tick(world) für jede geladene Welt aufgerufen → Turm-Cooldowns laufen bei geladenem Nether/End 2–3× schneller. → Nur für die Overworld (bzw. die Dorf-Welt) ticken. | S |
 Von Sitzungen (Tool idee_vorschlagen) und der Ideen-Werkstatt im Sitzungs-Dashboard, nach Freigabe übernommen.
 

@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CommandGuardTest {
@@ -129,6 +130,15 @@ class CommandGuardTest {
         JsonObject teleport = json("radius", 5000);
         CommandGuard.clamp("random_teleport", teleport, c);
         assertEquals(80, teleport.get("radius").getAsInt());
+    }
+
+    @Test
+    void zeroTntCountDisablesTnt() {
+        StreamSafetyConfig c = StreamSafetyConfig.defaults();
+        assertFalse(CommandGuard.isDisabled("spawn_tnt", c));
+        c.apply(json("max_tnt_count", 0));
+        assertTrue(CommandGuard.isDisabled("spawn_tnt", c));
+        assertFalse(CommandGuard.isDisabled("spawn_creeper", c));
     }
 
     @Test
