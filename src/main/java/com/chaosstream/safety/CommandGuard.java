@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * MS2: Klemmt Parameter von Zuschauer-Commands auf sichere Werte und erzwingt einen globalen
  * Cooldown je Command-Typ – unabhängig davon, was Visualizer/Streamerbot schicken.
  *
- * <p>Thread-sicher (läuft auf dem FileWatcher-Thread).</p>
+ * <p>Thread-sicher (läuft auf dem Server-Thread).</p>
  */
 public final class CommandGuard {
 

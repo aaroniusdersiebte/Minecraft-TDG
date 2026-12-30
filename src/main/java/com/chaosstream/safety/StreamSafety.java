@@ -98,7 +98,7 @@ public final class StreamSafety {
     // ===================== FileWatcher-Hook (MS1/MS2/MS3) =====================
 
     /**
-     * Prüft einen eingehenden Zuschauer-Command (FileWatcher-Thread): klemmt Werte, puffert in der
+     * Prüft einen eingehenden Zuschauer-Command (Server-Thread): klemmt Werte, puffert in der
      * Pause, sperrt bei Schutzregeln/Cooldown (Visualizer erstattet dann die Punkte).
      *
      * @param command Command-Name

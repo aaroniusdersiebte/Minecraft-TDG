@@ -488,6 +488,14 @@ Keine echten Rüstungs-Items anlegen (Attribute würden das Balancing ändern).
   Einstellungen `say_*` in `chaos-safety.json` (`say_enabled`, `say_max_length`, `say_cooldown_seconds`,
   `say_blocked_words`), `/chaos safety reload`.
 
+### Wetten auf die Nacht (MZ11, Paket `bet/`)
+- `!bet hält|fällt <Punkte>` (fällt = Dorfkern zerstört) und `!bet mvp <name> <Punkte>` (meiste Nacht-Kills, Gleichstand
+  zählt für alle): zwei Töpfe, Gewinner teilen anteilig, ohne Gegenseite Einsatz zurück.
+- Die Mod hält keine Punkte: `bet/NightBets` schreibt nur `bet-state.json` (`round_id, status open|locked|idle,
+  results[]`): tagsüber offen, ab Nachtbeginn gesperrt, Auswertung in `NightSummary.finishNight` / `GameOverManager`.
+  Wellen aus, Neustart mit verlorener Nacht oder Game Over am Tag → `void` (Erstattung).
+- Visualizer: `NightBet.js` (Einsätze in `config/minecraft-bet-runtime.json`, `betMin`/`betMax`).
+
 ### Treue-Belohnung
 `ViewerLoyalty` zählt Streams pro Zuschauer in `viewer-loyalty.json` (neuer Stream nach 6h Pause; überlebt
 Permadeath). Ab 3/5/10 Streams 1/2/3 Sterne im Namensschild. `days_survived` (npcs.json) zählt pro NPC bei

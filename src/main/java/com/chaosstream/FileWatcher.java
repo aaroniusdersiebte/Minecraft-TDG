@@ -6,13 +6,16 @@ import com.chaosstream.command.ViewerCommandRegistry;
 import com.chaosstream.viewer.CommandResultManager;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import net.minecraft.server.MinecraftServer;
 
 import java.io.File;
 import java.io.FileReader;
 import java.nio.file.*;
+import java.util.Queue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 public class FileWatcher {
     private static final String COMMANDS_DIR = "chaos-commands";
@@ -27,6 +30,9 @@ public class FileWatcher {
     private static final long RECENTLY_PROCESSED_TTL_MS = 5000; // 5 Sekunden
 
     private final CommandDedupe dedupe = new CommandDedupe(new File("chaos-commands-seen.json"));
+
+    // MB13: angenommene Commands, die noch auf den Server-Thread warten
+    private final Queue<Runnable> pending = new ConcurrentLinkedQueue<>();
 
     public FileWatcher() {
 
@@ -72,6 +78,8 @@ public class FileWatcher {
         synchronized (this) {
             // MP9: auf einen noch laufenden dispatch() (Bridge-Thread) warten, bevor gespeichert wird
         }
+        // Läuft auf dem Server-Thread: Angenommenes noch vor dem Speichern ausführen
+        runPending();
         ChaosMod.LOGGER.info("File watcher stopped");
     }
 
@@ -268,9 +276,9 @@ public class FileWatcher {
     }
 
     /**
-     * Gemeinsamer Weg für Commands aus Datei und WebSocket-Bridge (MP6): Duplikat-Schutz,
-     * Stream-Sicherheit, Ausführung. Synchronisiert, damit beide Quellen nie parallel laufen;
-     * darf deshalb nie auf den Server-Thread warten.
+     * Gemeinsamer Weg für Commands aus Datei und WebSocket-Bridge (MP6): Duplikat-Schutz hier,
+     * Stream-Sicherheit und Ausführung auf dem Server-Thread (MB13). Synchronisiert, damit beide
+     * Quellen nie parallel laufen; darf deshalb nie auf den Server-Thread warten.
      *
      * @param json Command-JSON mit Feld "command"
      */
@@ -283,15 +291,33 @@ public class FileWatcher {
             return;
         }
 
-        // MS1/MS2/MS3: Klemmwerte, Pause-Puffer, Schutzschild, Cooldown
-        if (com.chaosstream.safety.StreamSafety.intercept(command, json)) {
-            return;
+        pending.add(() -> runCommand(command, commandId, json));
+        MinecraftServer server = ChaosMod.getServer();
+        if (server != null) {
+            server.execute(this::runPending); // auf dem Server-Thread selbst: sofort
+        } else {
+            runPending();
         }
+    }
 
-        NightLogSummary.countCommand();
+    private void runPending() {
+        Runnable task;
+        while ((task = pending.poll()) != null) {
+            task.run();
+        }
+    }
+
+    private void runCommand(String command, String commandId, JsonObject json) {
         try {
+            // MS1/MS2/MS3: Klemmwerte, Pause-Puffer, Schutzschild, Cooldown
+            if (com.chaosstream.safety.StreamSafety.intercept(command, json)) {
+                return;
+            }
+            NightLogSummary.countCommand();
             handleCommand(command, json);
         } catch (Exception e) {
+            // Nicht weiterwerfen: eine Ausnahme im Server-Task träfe den Server
+            ChaosMod.LOGGER.error("Command {} fehlgeschlagen: {}", command, json, e);
             // MZ1: Zuschauer bekommt Rückmeldung + Erstattung statt Funkstille
             if (commandId != null) {
                 String viewer = json.has("viewer_name") && !json.get("viewer_name").isJsonNull()
@@ -299,7 +325,6 @@ public class FileWatcher {
                 CommandResultManager.getInstance().fail(commandId, command, viewer,
                     "internal_error", "Befehl konnte nicht ausgefuehrt werden.");
             }
-            throw e;
         }
     }
 

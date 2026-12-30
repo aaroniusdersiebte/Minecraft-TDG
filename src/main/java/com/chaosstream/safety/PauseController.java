@@ -68,7 +68,7 @@ public final class PauseController {
     }
 
     /**
-     * Puffert den Command, falls pausiert. Läuft auf dem FileWatcher-Thread.
+     * Puffert den Command, falls pausiert. Läuft auf dem Server-Thread.
      *
      * @return true = gepuffert (nicht ausführen)
      */
