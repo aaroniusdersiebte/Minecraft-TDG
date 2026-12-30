@@ -59,7 +59,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 | # | Thema | Kern | Aufw. |
 |---|---|---|---|
 | MO1 | Overlay-Daten vereinheitlichen | `stream-stats.json`, `chaos-check-result.json`, `pending-levelups.json`, `expedition-events.json` getrennt und teils unvollständig (MB4). → ein `overlay-state.json` (Welle, Countdown, Core-HP, Tier, Top-NPCs, letzte Events) für `stream-overlay.html`/Visualizer | M |
-| MO2 | Event-Ticker | Laufband der letzten 5 Ereignisse („xy hat TNT gespawnt“, „NPC z ist gefallen“) im Overlay und optional als Actionbar | S |
 | MO3 | Nacht-Zusammenfassung | Bei Tagesanbruch Titel + Overlay-Karte: Kills, MVP-NPC, gerettete NPCs, Chaos-Veränderung – natürlicher Moment für Streamer-Kommentar und Clip | S |
 | MO4 | Sound-Mischung prüfen | Viele parallele Sounds (Raid Horn, Wither, Portal-Ambient) können Stimme/Musik überdecken. → globale Lautstärke-Stufe in `chaos-settings.json`, Ambient-Portal-Sound abschaltbar | S |
 | MO5 | Partikel-Budget | 15+ Partikelarten dauerhaft (`ParticleEffectManager`) → FPS-Einbruch beim Encoding. Qualitätsstufe (niedrig/mittel/hoch), auf „niedrig“ keine Dauer-Portalpartikel | S |

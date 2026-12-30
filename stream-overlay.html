@@ -250,6 +250,88 @@
             box-shadow: 0 0 10px #F44336;
         }
 
+        /* Event-Ticker (MO2): Laufband am unteren Rand */
+        .ticker-panel {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            display: none;
+            align-items: center;
+            height: 40px;
+            background: linear-gradient(135deg, rgba(0, 0, 0, 0.9), rgba(20, 40, 40, 0.9));
+            border-top: 2px solid rgba(0, 188, 212, 0.6);
+        }
+        .ticker-panel.visible { display: flex; }
+        .ticker-header {
+            padding: 0 14px;
+            font-size: 14px;
+            font-weight: bold;
+            color: #4DD0E1;
+            letter-spacing: 1px;
+            white-space: nowrap;
+        }
+        .ticker-window { flex: 1; overflow: hidden; }
+        .ticker-track {
+            display: flex;
+            width: max-content;
+            animation: tickerScroll linear infinite;
+        }
+        /* Zwei gleiche Gruppen nebeneinander → nahtlose Schleife */
+        .ticker-group {
+            display: flex;
+            flex-shrink: 0;
+        }
+        .ticker-item {
+            display: flex;
+            gap: 8px;
+            padding-right: 60px;
+            font-size: 16px;
+            white-space: nowrap;
+        }
+        .ticker-item:first-child { font-weight: bold; }
+        @keyframes tickerScroll {
+            from { transform: translateX(0); }
+            to { transform: translateX(-50%); }
+        }
+        .ev-death { color: #EF5350; }
+        .ev-levelup { color: #9CCC65; }
+        .ev-boss, .ev-night { color: #FFD54F; }
+        .ev-wave, .ev-gameover { color: #FF7043; }
+        .ev-revive { color: #81C784; }
+        .ev-chaos { color: #CE93D8; }
+        .ev-expedition { color: #4FC3F7; }
+
+        /* Nacht-Zusammenfassung (MO3) */
+        .summary-card {
+            background: linear-gradient(135deg, rgba(40, 25, 0, 0.92), rgba(70, 40, 0, 0.92));
+            border: 2px solid rgba(255, 193, 7, 0.9);
+            border-radius: 15px;
+            padding: 18px 20px;
+            margin-bottom: 15px;
+            box-shadow: 0 0 30px rgba(255, 193, 7, 0.4);
+            display: none;
+        }
+        .summary-card.visible { display: block; animation: slideIn 0.6s ease; }
+        .summary-title {
+            text-align: center;
+            font-size: 22px;
+            font-weight: bold;
+            color: #FFD54F;
+            text-shadow: 0 0 10px rgba(255, 213, 79, 0.8);
+            margin-bottom: 10px;
+        }
+        .summary-row { display: flex; justify-content: space-between; padding: 4px 0; font-size: 16px; }
+        .summary-row span:first-child { color: #ccc; }
+        .summary-row span:last-child { font-weight: bold; }
+        .summary-mvp { text-align: center; margin-top: 8px; font-size: 18px; color: #FFD700; font-weight: bold; }
+
+        .sub-value { font-size: 12px; color: #aaa; font-weight: normal; margin-left: 6px; }
+        .paused-badge {
+            text-align: center; font-weight: bold; color: #FFC107; margin-bottom: 10px;
+            animation: pulse 1s infinite; display: none;
+        }
+
         /* Class Colors */
         .class-warrior { color: #FF5722; }
         .class-archer { color: #4CAF50; }
@@ -262,195 +344,180 @@
     <div class="connection-status" id="connectionStatus"></div>
 
     <div class="overlay-container">
-        <!-- Main Stats Panel -->
+        <!-- Nacht-Bilanz (MO3), erscheint bei Tagesanbruch für ~20 s -->
+        <div class="summary-card" id="summaryCard">
+            <div class="summary-title" id="summaryTitle">☀ Nacht überstanden!</div>
+            <div class="summary-row"><span>Monster besiegt</span><span id="sumKills">0</span></div>
+            <div class="summary-row"><span>Gefallen / Wiederbelebt</span><span id="sumDeaths">0 / 0</span></div>
+            <div class="summary-row"><span>Chaos</span><span id="sumChaos">0</span></div>
+            <div class="summary-mvp" id="sumMvp"></div>
+        </div>
+
         <div class="stats-panel">
             <div class="stats-header">⚔ CHAOS STREAM ⚔</div>
+            <div class="paused-badge" id="pausedBadge">⏸ PAUSE</div>
 
             <div class="stat-row">
-                <div class="stat-label">
-                    <span class="stat-icon">⚡</span>
-                    Chaos Level
-                </div>
+                <div class="stat-label"><span class="stat-icon">⚡</span><span>Chaos</span></div>
                 <div class="stat-value chaos-value" id="chaosLevel">0</div>
             </div>
-
             <div class="stat-row">
-                <div class="stat-label">
-                    <span class="stat-icon">📊</span>
-                    Multiplier
-                </div>
-                <div class="stat-value" id="chaosMultiplier">1.0x</div>
+                <div class="stat-label"><span class="stat-icon">📊</span><span>Tier / Multiplikator</span></div>
+                <div class="stat-value" id="chaosTier">1 · 1.0x</div>
             </div>
-
             <div class="stat-row">
-                <div class="stat-label">
-                    <span class="stat-icon">⚔</span>
-                    Defender
-                </div>
-                <div class="stat-value" id="defenderCount">0</div>
+                <div class="stat-label"><span class="stat-icon" id="dayIcon">☀</span><span id="dayLabel">Tag</span></div>
+                <div class="stat-value" id="dayValue">0</div>
             </div>
-
             <div class="stat-row">
-                <div class="stat-label">
-                    <span class="stat-icon">❤</span>
-                    Village Core HP
-                </div>
+                <div class="stat-label"><span class="stat-icon">🌊</span><span>Welle</span></div>
+                <div class="stat-value" id="waveValue">–</div>
+            </div>
+            <div class="stat-row">
+                <div class="stat-label"><span class="stat-icon">👥</span><span>NPCs</span></div>
+                <div class="stat-value" id="npcValue">0</div>
+            </div>
+            <div class="stat-row">
+                <div class="stat-label"><span class="stat-icon">❤</span><span>Dorfkern</span></div>
                 <div class="stat-value" id="coreHP">0/0</div>
             </div>
             <div class="progress-bar">
                 <div class="progress-fill hp-good" id="coreHPBar">100%</div>
             </div>
-
-            <div class="stat-row">
-                <div class="stat-label">
-                    <span class="stat-icon">🌊</span>
-                    Waves Completed
-                </div>
-                <div class="stat-value" id="wavesCompleted">0</div>
-            </div>
         </div>
 
-        <!-- Leaderboard Panel -->
         <div class="leaderboard-panel">
-            <div class="leaderboard-header">⭐ TOP 5 DEFENDERS ⭐</div>
-            <div id="leaderboard">
-                <!-- Dynamisch gefüllt via JavaScript -->
-            </div>
+            <div class="leaderboard-header">⭐ TOP 5 NPCs ⭐</div>
+            <div id="leaderboard"></div>
+        </div>
+
+    </div>
+
+    <!-- Event-Ticker (MO2) -->
+    <div class="ticker-panel" id="tickerPanel">
+        <div class="ticker-header">📢 LIVE</div>
+        <div class="ticker-window" id="tickerWindow">
+            <div class="ticker-track" id="ticker"></div>
         </div>
     </div>
 
     <script>
         // Konfiguration
         const CONFIG = {
-            statsFile: 'stream-stats.json', // Pfad zur JSON-Datei (im Server-Root)
-            updateInterval: 1000, // Update alle 1 Sekunde
-            animationEnabled: true
+            stateFile: 'overlay-state.json', // Einheitlicher Export der Mod (MO1), im Server-Root
+            updateInterval: 1000,
+            staleAfterMs: 10000,             // keine neuen Daten → roter Punkt
+            tickerPxPerSecond: 80            // Lauftempo des Event-Tickers
         };
 
-        let lastUpdate = 0;
-        let connectionOK = false;
+        const PHASE_TEXT = {
+            INACTIVE: 'keine', FINISHED: 'überstanden', WARNING: 'Warnung!',
+            COOLDOWN_1: 'Pause', COOLDOWN_2: 'Pause', COOLDOWN_3: 'Pause', COOLDOWN_4: 'Elite-Pause'
+        };
 
-        // Haupt-Update-Funktion (mit XMLHttpRequest für file:// Support)
+        let lastSummaryAt = 0;
+        let lastEventKey = '';
+
+        function setConnection(ok) {
+            document.getElementById('connectionStatus').classList.toggle('disconnected', !ok);
+        }
+
+        // XMLHttpRequest statt fetch → funktioniert auch über file:// (OBS lokale Datei)
         function updateOverlay() {
             const xhr = new XMLHttpRequest();
-            xhr.onreadystatechange = function() {
-                if (xhr.readyState === 4) {
-                    if (xhr.status === 200 || xhr.status === 0) { // 0 = file:// Protokoll
-                        try {
-                            const data = JSON.parse(xhr.responseText);
-
-                            // Connection Status
-                            connectionOK = true;
-                            document.getElementById('connectionStatus').classList.remove('disconnected');
-
-                            // Update Stats
-                            updateChaosLevel(data.chaos.current);
-                            updateMultiplier(data.chaos.multiplier);
-                            updateDefenderCount(data.defenders.alive);
-                            updateCoreHP(data.village_core.health, data.village_core.max_health, data.village_core.health_percentage);
-                            updateWaves(data.wave.total_completed);
-                            updateLeaderboard(data.top_defenders);
-
-                            lastUpdate = Date.now();
-                        } catch (error) {
-                            console.error('Error parsing JSON:', error);
-                            connectionOK = false;
-                            document.getElementById('connectionStatus').classList.add('disconnected');
-                        }
-                    } else {
-                        console.error('Error loading stats:', xhr.status, xhr.statusText);
-                        connectionOK = false;
-                        document.getElementById('connectionStatus').classList.add('disconnected');
-                    }
+            xhr.onreadystatechange = function () {
+                if (xhr.readyState !== 4) return;
+                if (xhr.status !== 200 && xhr.status !== 0) { setConnection(false); return; }
+                try {
+                    const data = JSON.parse(xhr.responseText);
+                    setConnection(Date.now() - (data.timestamp || 0) < CONFIG.staleAfterMs);
+                    render(data);
+                } catch (error) {
+                    console.error('overlay-state.json nicht lesbar:', error);
+                    setConnection(false);
                 }
             };
-
-            xhr.onerror = function() {
-                console.error('Network error while loading stats');
-                connectionOK = false;
-                document.getElementById('connectionStatus').classList.add('disconnected');
-            };
-
-            // Cache-Busting mit Timestamp
-            xhr.open('GET', CONFIG.statsFile + '?t=' + Date.now(), true);
+            xhr.onerror = () => setConnection(false);
+            xhr.open('GET', CONFIG.stateFile + '?t=' + Date.now(), true);
             xhr.send();
         }
 
-        // Update Chaos Level mit Farben
-        function updateChaosLevel(level) {
-            const element = document.getElementById('chaosLevel');
-            element.textContent = level;
+        function render(d) {
+            document.getElementById('pausedBadge').style.display = d.paused ? 'block' : 'none';
+            updateChaos(d.chaos || {});
+            updateDay(d.night || {});
+            updateWave(d.wave || {});
+            const npcs = d.npcs || {};
+            document.getElementById('npcValue').innerHTML =
+                (npcs.alive || 0) + (npcs.dead ? `<span class="sub-value">☠ ${npcs.dead}</span>` : '');
+            const core = d.core || {};
+            updateCoreHP(core.hp || 0, core.max || 0, core.percent || 0);
+            updateLeaderboard(npcs.top || []);
+            updateTicker(d.events || []);
+            updateSummary(d.night_summary);
+        }
 
-            // Entferne alte Klassen
-            element.classList.remove('chaos-low', 'chaos-medium', 'chaos-high', 'chaos-extreme', 'chaos-critical');
+        function updateChaos(chaos) {
+            const level = chaos.level || 0;
+            const el = document.getElementById('chaosLevel');
+            el.textContent = level;
+            el.classList.remove('chaos-low', 'chaos-medium', 'chaos-high', 'chaos-extreme', 'chaos-critical');
+            el.classList.add(level < 100 ? 'chaos-low' : level < 200 ? 'chaos-medium'
+                : level < 400 ? 'chaos-high' : level < 600 ? 'chaos-extreme' : 'chaos-critical');
+            document.getElementById('chaosTier').textContent =
+                `${chaos.tier || 1} · ${(chaos.multiplier || 1).toFixed(1)}x`;
+        }
 
-            // Setze neue Klasse basierend auf Level
-            if (level < 50) {
-                element.classList.add('chaos-low');
-            } else if (level < 100) {
-                element.classList.add('chaos-medium');
-            } else if (level < 200) {
-                element.classList.add('chaos-high');
-            } else if (level < 300) {
-                element.classList.add('chaos-extreme');
-            } else {
-                element.classList.add('chaos-critical');
+        function updateDay(night) {
+            document.getElementById('dayIcon').textContent = night.is_night ? '🌙' : '☀';
+            document.getElementById('dayLabel').textContent = night.is_night ? 'Nacht' : 'Tag';
+            let text = String(night.day || 0);
+            if (night.is_night && night.theme && night.theme !== 'Normale Nacht') {
+                text += `<span class="sub-value">${escapeHtml(night.theme)}</span>`;
+            } else if (night.warmup) {
+                text += '<span class="sub-value">Aufwärmnacht</span>';
             }
+            document.getElementById('dayValue').innerHTML = text;
         }
 
-        function updateMultiplier(multiplier) {
-            document.getElementById('chaosMultiplier').textContent = multiplier;
-        }
-
-        function updateDefenderCount(count) {
-            document.getElementById('defenderCount').textContent = count;
+        function updateWave(wave) {
+            let text;
+            if (wave.enabled === false) {
+                text = 'aus';
+            } else if (wave.number > 0) {
+                text = wave.number === 5 ? 'BOSS 5/5' : `${wave.number}/${wave.max || 5}`;
+            } else {
+                text = PHASE_TEXT[wave.phase] || wave.phase || '–';
+            }
+            if (wave.countdown_seconds > 0) {
+                const m = Math.floor(wave.countdown_seconds / 60);
+                const s = String(wave.countdown_seconds % 60).padStart(2, '0');
+                text += `<span class="sub-value">nächste in ${m}:${s}</span>`;
+            }
+            document.getElementById('waveValue').innerHTML = text;
         }
 
         function updateCoreHP(hp, maxHP, percentage) {
-            document.getElementById('coreHP').textContent = `${hp}/${maxHP}`;
-
+            document.getElementById('coreHP').textContent = maxHP > 0 ? `${hp}/${maxHP}` : 'kein Kern';
             const bar = document.getElementById('coreHPBar');
             bar.style.width = percentage + '%';
             bar.textContent = Math.round(percentage) + '%';
-
-            // Farbe basierend auf HP%
             bar.classList.remove('hp-critical', 'hp-warning', 'hp-good');
-            if (percentage < 30) {
-                bar.classList.add('hp-critical');
-            } else if (percentage < 60) {
-                bar.classList.add('hp-warning');
-            } else {
-                bar.classList.add('hp-good');
-            }
+            bar.classList.add(percentage < 30 ? 'hp-critical' : percentage < 60 ? 'hp-warning' : 'hp-good');
         }
 
-        function updateWaves(completed) {
-            document.getElementById('wavesCompleted').textContent = completed;
-        }
-
-        // Update Leaderboard (ohne Flackern - nur Werte ändern!)
-        function updateLeaderboard(defenders) {
+        // Leaderboard ohne Flackern: vorhandene Zeilen nur aktualisieren
+        function updateLeaderboard(npcs) {
             const container = document.getElementById('leaderboard');
-
-            if (!defenders || defenders.length === 0) {
-                // Zeige Platzhalter nur wenn Container leer ist
-                if (container.children.length === 0 || !container.querySelector('.leaderboard-item')) {
-                    container.innerHTML = '<div class="empty-state" style="text-align: center; color: #666; padding: 20px;">Noch keine Defender</div>';
-                }
+            if (npcs.length === 0) {
+                container.innerHTML = '<div class="empty-state" style="text-align:center;color:#666;padding:20px;">Noch keine NPCs</div>';
                 return;
             }
-
-            // Entferne Empty-State falls vorhanden
             const emptyState = container.querySelector('.empty-state');
-            if (emptyState) {
-                container.innerHTML = '';
-            }
+            if (emptyState) container.innerHTML = '';
 
-            // Update oder erstelle Items
-            defenders.forEach((defender, index) => {
+            npcs.forEach((npc, index) => {
                 let item = container.children[index];
-
-                // Erstelle Item nur wenn es nicht existiert
                 if (!item) {
                     item = document.createElement('div');
                     item.className = 'leaderboard-item new';
@@ -463,71 +530,72 @@
                         <div class="defender-stats">
                             <div class="damage-stat"></div>
                             <div class="kills-stat"></div>
-                        </div>
-                    `;
+                        </div>`;
                     container.appendChild(item);
-
-                    // Entferne "new" Klasse nach Animation
                     setTimeout(() => item.classList.remove('new'), 500);
                 }
-
-                // Update nur die Werte (kein komplettes innerHTML!)
-                const rankEmoji = getRankEmoji(defender.rank);
-                const classColor = getClassColor(defender.class);
-
-                item.querySelector('.rank').textContent = rankEmoji;
-                item.querySelector('.defender-name').textContent = defender.name;
-
-                const classElement = item.querySelector('.defender-class');
-                classElement.textContent = `Lvl ${defender.level} ${defender.class}`;
-                classElement.className = 'defender-class ' + classColor;
-
-                item.querySelector('.damage-stat').textContent = defender.damage.toLocaleString() + ' DMG';
-                item.querySelector('.kills-stat').textContent = defender.kills + ' Kills';
+                item.querySelector('.rank').textContent = getRankEmoji(npc.rank);
+                item.querySelector('.defender-name').textContent = npc.name;
+                item.querySelector('.defender-class').textContent = npc.class;
+                item.querySelector('.damage-stat').textContent = 'Lv ' + npc.level;
+                item.querySelector('.kills-stat').textContent = npc.kills + ' Kills';
             });
-
-            // Entferne überschüssige Items (falls weniger Defender als vorher)
-            while (container.children.length > defenders.length) {
-                container.removeChild(container.lastChild);
-            }
+            while (container.children.length > npcs.length) container.removeChild(container.lastChild);
         }
 
-        // Hilfsfunktionen
+        // Neu aufbauen nur bei Änderung, sonst würde das Laufband jede Sekunde springen
+        function updateTicker(events) {
+            const key = events.map(e => e.timestamp + e.text).join('|');
+            if (key === lastEventKey) return;
+            lastEventKey = key;
+            document.getElementById('tickerPanel').classList.toggle('visible', events.length > 0);
+            const track = document.getElementById('ticker');
+            track.innerHTML = '';
+            if (events.length === 0) return;
+
+            const group = document.createElement('div');
+            group.className = 'ticker-group';
+            events.forEach(e => {
+                const item = document.createElement('div');
+                item.className = 'ticker-item ev-' + (e.type || 'viewer');
+                item.textContent = `${e.icon || '•'} ${e.text}`;
+                group.appendChild(item);
+            });
+            track.appendChild(group);
+            // Gruppe mindestens so breit wie das Fenster, damit beim Umlauf keine Lücke entsteht
+            group.style.minWidth = document.getElementById('tickerWindow').clientWidth + 'px';
+            track.appendChild(group.cloneNode(true));
+            track.style.animationDuration = (group.offsetWidth / CONFIG.tickerPxPerSecond) + 's';
+        }
+
+        function updateSummary(sum) {
+            const card = document.getElementById('summaryCard');
+            if (!sum || Date.now() > sum.shown_until) {
+                card.classList.remove('visible');
+                return;
+            }
+            if (sum.created_at === lastSummaryAt) return;
+            lastSummaryAt = sum.created_at;
+            document.getElementById('summaryTitle').textContent = `☀ Nacht ${sum.night} überstanden!`;
+            document.getElementById('sumKills').textContent = sum.kills;
+            document.getElementById('sumDeaths').textContent = `${sum.npc_deaths} / ${sum.revives}`;
+            const delta = sum.chaos_delta >= 0 ? '+' + sum.chaos_delta : sum.chaos_delta;
+            document.getElementById('sumChaos').textContent = `${sum.chaos_start} → ${sum.chaos_end} (${delta})`;
+            document.getElementById('sumMvp').textContent = sum.mvp_name
+                ? `🏆 MVP: ${sum.mvp_name} (${sum.mvp_kills} Kills)` : '';
+            card.classList.add('visible');
+        }
+
         function getRankEmoji(rank) {
-            switch(rank) {
-                case 1: return '🥇';
-                case 2: return '🥈';
-                case 3: return '🥉';
-                default: return `#${rank}`;
-            }
-        }
-
-        function getClassColor(className) {
-            const classMap = {
-                'Krieger': 'class-warrior',
-                'Bogenschütze': 'class-archer',
-                'Heiler': 'class-healer',
-                'Baumeister': 'class-builder',
-                'Tank': 'class-tank'
-            };
-            return classMap[className] || '';
+            return ({ 1: '🥇', 2: '🥈', 3: '🥉' })[rank] || `#${rank}`;
         }
 
         function escapeHtml(text) {
-            const map = {
-                '&': '&amp;',
-                '<': '&lt;',
-                '>': '&gt;',
-                '"': '&quot;',
-                "'": '&#039;'
-            };
-            return text.replace(/[&<>"']/g, m => map[m]);
+            const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+            return String(text).replace(/[&<>"']/g, m => map[m]);
         }
 
-        // Auto-Update starten
         setInterval(updateOverlay, CONFIG.updateInterval);
-
-        // Initial load
         updateOverlay();
     </script>
 </body>
