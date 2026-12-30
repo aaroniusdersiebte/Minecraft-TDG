@@ -59,9 +59,12 @@ public final class NightBets {
     }
 
     private State state = new State();
+    /** Neustart mitten in der Nacht: die Kills davor fehlen, der MVP ist nicht mehr bestimmbar. */
+    private boolean mvpUnknown;
 
     NightBets() {
         load();
+        mvpUnknown = LOCKED.equals(state.status);
     }
 
     public static NightBets getInstance() {
@@ -94,6 +97,7 @@ public final class NightBets {
     private void open(long now) {
         state.round_id = Math.max(now, state.round_id + 1);
         state.status = OPEN;
+        mvpUnknown = false;
         save();
         EventTicker.add("bet", "🎲", "Wetten offen: !bet hält/fällt/mvp");
     }
@@ -117,7 +121,7 @@ public final class NightBets {
         Result result = new Result();
         result.round_id = state.round_id;
         result.outcome = OPEN.equals(state.status) ? VOID : outcome;
-        if (!VOID.equals(result.outcome)) result.mvp_names = new ArrayList<>(mvpNames);
+        if (!VOID.equals(result.outcome) && !mvpUnknown) result.mvp_names = new ArrayList<>(mvpNames);
         state.results.add(result);
         while (state.results.size() > KEPT_RESULTS) state.results.remove(0);
         state.status = IDLE;

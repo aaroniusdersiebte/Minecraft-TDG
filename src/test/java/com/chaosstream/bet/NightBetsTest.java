@@ -81,6 +81,18 @@ class NightBetsTest {
     }
 
     @Test
+    void restartDuringNightDropsMvps() {
+        NightBets bets = opened();
+        bets.lock();
+        DataFiles.flush();
+
+        NightBets loaded = new NightBets();
+        loaded.resolve(NightBets.HELD, List.of("Bob"));
+        assertEquals(NightBets.HELD, last(loaded).outcome());
+        assertTrue(last(loaded).mvpNames().isEmpty());
+    }
+
+    @Test
     void keepsFiveResultsAndRoundIdsRise() {
         NightBets bets = new NightBets();
         for (int i = 0; i < 7; i++) {
