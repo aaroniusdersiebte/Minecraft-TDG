@@ -82,9 +82,14 @@ public final class NightSummary {
     public static void abort() {
         if (!recording) return;
         recording = false;
-        VillageManager vm = ChaosMod.getVillageManager();
-        int night = vm != null ? vm.getDaysSurvived() + 1 : 0;
-        RecapManager.getInstance().addNight(collect(night), false);
+        // Der Recap darf die Game-Over-Show nie abbrechen
+        try {
+            VillageManager vm = ChaosMod.getVillageManager();
+            int night = vm != null ? vm.getDaysSurvived() + 1 : 0;
+            RecapManager.getInstance().addNight(collect(night), false);
+        } catch (Exception e) {
+            LOGGER.error("Verlorene Nacht fehlt im Stream-Recap", e);
+        }
     }
 
     /** Tagesanbruch: Zusammenfassung zeigen. */
@@ -93,10 +98,13 @@ public final class NightSummary {
         recording = false;
 
         VillageManager vm = ChaosMod.getVillageManager();
-        NightBets.getInstance().resolve(NightBets.HELD, topKillers()); // MZ11
+        NightBets.getInstance().resolve(vm != null && vm.hasVillageCore() ? NightBets.HELD : NightBets.VOID,
+            topKillers()); // MZ11
         JsonObject json = collect(vm != null ? vm.getDaysSurvived() : 0);
         lastSummary = json;
-        RecapManager.getInstance().addNight(json, true); // MO8
+        if (vm != null && vm.hasVillageCore()) {
+            RecapManager.getInstance().addNight(json, true); // MO8: ohne Dorfkern zählt die Nacht nicht
+        }
 
         int night = json.get("night").getAsInt();
         int kills = json.get("kills").getAsInt();
@@ -178,7 +186,7 @@ public final class NightSummary {
         json.addProperty("npc_deaths", NPC_DEATHS.get());
         json.addProperty("revives", REVIVES.get());
         json.addProperty("mvp_name", mvp != null ? mvp.getViewerName() : null);
-        json.addProperty("mvp_class", mvp != null ? mvp.getNpcClass().getDisplayName() : null);
+        json.addProperty("mvp_class", mvp != null && mvp.getNpcClass() != null ? mvp.getNpcClass().getDisplayName() : null);
         json.addProperty("mvp_kills", mvpKills);
         json.addProperty("chaos_start", chaosAtStart);
         json.addProperty("chaos_end", chaosNow);
