@@ -1,37 +1,23 @@
 package com.chaosstream.economy;
 
 /**
- * Enum für die 12 Ressourcen-Typen im Economy System
- *
- * Kategorien:
- * - Rohstoffe: STONE, IRON, GOLD, RAW_FOOD, MUSHROOM, WOOD (passive Generierung)
- * - Verarbeitet: CEMENT, AMMO, REPAIR_KIT, COOKED_FOOD, ARMOR, DAMAGE_POTION (keine passive Generierung)
+ * MG10: 4 Ressourcen. Material, Metall und Nahrung sammeln die Sammler,
+ * Munition stellen Handwerker aus Material her.
  */
 public enum ResourceType {
-    // Rohstoffe (generiert von Sammlern)
-    STONE("Stein", "§7", 10),
-    IRON("Eisen", "§f", 5),
-    GOLD("Gold", "§6", 3),
-    RAW_FOOD("Nahrungsmittel", "§a", 15),
-    MUSHROOM("Pilze", "§5", 5),      // NEU: Pilz-Sammler
-    WOOD("Holz", "§6", 10),          // NEU: Holz-Sammler
-
-    // Verarbeitete Ressourcen (produziert von Verarbeitern)
-    CEMENT("Zement", "§8", 0),
-    AMMO("Munition", "§f", 0),
-    REPAIR_KIT("Repair Kit", "§6", 0),
-    COOKED_FOOD("Essen", "§c", 0),
-    ARMOR("Rüstung", "§b", 0),              // NEU: Schmied stellt her
-    DAMAGE_POTION("Schadens-Trank", "§4", 0); // NEU: Ersetzt POTIONS
+    MATERIAL("Material", "§7", true),
+    METAL("Metall", "§f", true),
+    FOOD("Nahrung", "§a", true),
+    AMMO("Munition", "§e", false);
 
     private final String displayName;
     private final String colorCode;
-    private final int dailyOutput;  // 0 = keine passive Generierung
+    private final boolean raw;
 
-    ResourceType(String displayName, String colorCode, int dailyOutput) {
+    ResourceType(String displayName, String colorCode, boolean raw) {
         this.displayName = displayName;
         this.colorCode = colorCode;
-        this.dailyOutput = dailyOutput;
+        this.raw = raw;
     }
 
     public String getDisplayName() {
@@ -42,21 +28,25 @@ public enum ResourceType {
         return colorCode;
     }
 
-    public int getDailyOutput() {
-        return dailyOutput;
-    }
-
-    /**
-     * Ist dies eine Rohstoff-Ressource? (passive Generierung)
-     */
+    /** Wird gesammelt (im Gegensatz zur hergestellten Munition). */
     public boolean isRawResource() {
-        return dailyOutput > 0;
+        return raw;
     }
 
     /**
-     * Ist dies eine verarbeitete Ressource?
+     * Ressource aus Spielstand oder Konfig, inklusive der 12 alten Namen (deren Bestände
+     * werden beim Laden zusammengerechnet).
+     *
+     * @return Ressource oder null bei unbekanntem Namen
      */
-    public boolean isProcessedResource() {
-        return dailyOutput == 0;
+    public static ResourceType fromString(String name) {
+        if (name == null) return null;
+        return switch (name.toUpperCase(java.util.Locale.ROOT)) {
+            case "MATERIAL", "STONE", "WOOD", "CEMENT", "REPAIR_KIT" -> MATERIAL;
+            case "METAL", "IRON", "GOLD", "ARMOR" -> METAL;
+            case "FOOD", "RAW_FOOD", "COOKED_FOOD", "MUSHROOM", "DAMAGE_POTION" -> FOOD;
+            case "AMMO" -> AMMO;
+            default -> null;
+        };
     }
 }

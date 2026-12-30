@@ -33,11 +33,9 @@ public final class ComebackManager {
     public static final int TIER_REDUCTION = 1;
 
     // === Bonus-Ressourcen ===
-    private static final int BONUS_STONE = 40;
-    private static final int BONUS_WOOD = 40;
-    private static final int BONUS_IRON = 15;
-    private static final int BONUS_RAW_FOOD = 30;
-    private static final int BONUS_REPAIR_KIT = 3;
+    private static final int BONUS_MATERIAL = 90;
+    private static final int BONUS_METAL = 15;
+    private static final int BONUS_FOOD = 30;
 
     /** Comeback für die nächste Nacht vorgemerkt. */
     private boolean pendingForNextNight = false;
@@ -88,11 +86,9 @@ public final class ComebackManager {
 
         try {
             ResourceManager rm = ResourceManager.getInstance();
-            rm.addResource(ResourceType.STONE, BONUS_STONE);
-            rm.addResource(ResourceType.WOOD, BONUS_WOOD);
-            rm.addResource(ResourceType.IRON, BONUS_IRON);
-            rm.addResource(ResourceType.RAW_FOOD, BONUS_RAW_FOOD);
-            rm.addResource(ResourceType.REPAIR_KIT, BONUS_REPAIR_KIT);
+            rm.addResource(ResourceType.MATERIAL, BONUS_MATERIAL);
+            rm.addResource(ResourceType.METAL, BONUS_METAL);
+            rm.addResource(ResourceType.FOOD, BONUS_FOOD);
             rm.saveResources();
         } catch (Exception e) {
             LOGGER.error("Comeback: Bonus-Ressourcen konnten nicht vergeben werden", e);
@@ -101,8 +97,8 @@ public final class ComebackManager {
         if (server == null) return;
         for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
             player.sendMessage(Text.literal("§6§l✦ Das Dorf rafft sich auf! ✦"), false);
-            player.sendMessage(Text.literal("§eBonus: §7+" + BONUS_STONE + " Stein, +" + BONUS_WOOD + " Holz, +"
-                + BONUS_IRON + " Eisen, +" + BONUS_RAW_FOOD + " Nahrung, +" + BONUS_REPAIR_KIT + " Repair Kits"), false);
+            player.sendMessage(Text.literal("§eBonus: §7+" + BONUS_MATERIAL + " Material, +" + BONUS_METAL
+                + " Metall, +" + BONUS_FOOD + " Nahrung"), false);
             player.sendMessage(Text.literal("§eNächste Nacht: Monster §a−" + TIER_REDUCTION + " Tier"), false);
             player.playSound(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundCategory.PLAYERS, com.chaosstream.util.SoundMix.v(0.8f), 1.0f);
         }

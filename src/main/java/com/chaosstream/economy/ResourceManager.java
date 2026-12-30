@@ -1,6 +1,7 @@
 package com.chaosstream.economy;
 
 import com.chaosstream.GameContext;
+import com.chaosstream.config.BalanceConfig;
 import com.chaosstream.ChaosMod;
 import com.chaosstream.npc.NPCClass;
 import com.chaosstream.npc.NPCManager;
@@ -52,124 +53,69 @@ public class ResourceManager {
         NPCManager npcManager = NPCManager.getInstance();
         java.util.Collection<WorkerNPC> allWorkers = npcManager.getAllWorkers();
 
-        // Zähler für Ressourcen
-        int stoneAmount = 0;
-        int ironAmount = 0;
-        int goldAmount = 0;
-        int foodAmount = 0;
-        int mushroomAmount = 0;  // NEU
-        int woodAmount = 0;      // NEU
+        Map<ResourceType, Integer> produced = new EnumMap<>(ResourceType.class);
+        Map<NPCClass, Map<ResourceType, Integer>> producedByClass = new EnumMap<>(NPCClass.class);
+        // Base-Upgrade: Ressourcen-Ertrag-Bonus, MG9: Karten-Effekt
+        double yieldMult = (1.0 + com.chaosstream.baseupgrade.BaseUpgradeManager.getInstance().getResourceYieldBonusPercent() / 100.0)
+            * com.chaosstream.cards.CardEffects.factor(com.chaosstream.cards.CardEffect.RESOURCE_YIELD);
 
         // Iteriere durch alle Workers und berechne Ressourcen mit SPEED-Bonus + EFF-Doppel-Drop
         for (WorkerNPC worker : allWorkers) {
-            // Nur ACTIVE Workers produzieren Ressourcen
-            if (worker.getState() != WorkerNPC.WorkerState.ACTIVE) {
+            // Nur ACTIVE Workers produzieren Ressourcen; Follower sammeln über den FollowerManager,
+            // Expeditions-NPCs sind unterwegs
+            if (worker.getState() != WorkerNPC.WorkerState.ACTIVE || worker.isFollowing() || worker.isOnExpedition()
+                    || !worker.getNpcClass().isCollector()) {
                 continue;
             }
 
-            // NEU: Skip Follower - sammeln eigene Ressourcen über FollowerManager!
-            if (worker.isFollowing()) {
-                continue;
-            }
-
-            // Expedition: NPC ist unterwegs, produziert keine Ressourcen
-            if (worker.isOnExpedition()) {
-                continue;
-            }
-
-            // Hole WORK_SPEED-Stat (0 = Standard, jeder Punkt = +1% Output)
+            // WORK_SPEED: jeder Punkt = +1% Output
             int speedStat = worker.getStats().getStat(com.chaosstream.npc.stats.NPCStat.WORK_SPEED);
-            double speedMultiplier = 1.0 + (speedStat * 0.01); // +1% pro SPEED-Punkt
+            double speedMultiplier = 1.0 + (speedStat * 0.01);
 
-            // Berechne Output basierend auf Klasse + WORK_SPEED
-            int baseOutput = worker.getNpcClass().getDailyOutput();
-            int finalOutput = (int) Math.ceil(baseOutput * speedMultiplier);
-
-            // Hole EXPERTISE-Stat für Double-Drop-Chance (max 50%)
+            // EXPERTISE: Double-Drop-Chance (max 50%)
             int effStat = worker.getStats().getStat(com.chaosstream.npc.stats.NPCStat.EXPERTISE);
-            double doubleDropChance = Math.min(effStat * 0.01, 0.50); // max 50%
+            boolean doubleDrop = Math.random() < Math.min(effStat * 0.01, 0.50);
 
-            // Prüfe auf Double-Drop
-            if (Math.random() < doubleDropChance) {
-                finalOutput *= 2; // Doppelte Ressourcen!
-                LOGGER.debug("Double-Drop! Worker {} sammelt {} Ressourcen (statt {})",
-                    worker.getViewerName(), finalOutput, finalOutput / 2);
-            }
-
-            // Füge zur entsprechenden Ressource hinzu
-            switch (worker.getNpcClass()) {
-                case STONE_MINER -> stoneAmount += finalOutput;
-                case IRON_MINER -> ironAmount += finalOutput;
-                case GOLD_MINER -> goldAmount += finalOutput;
-                case FARMER -> foodAmount += finalOutput;
-                case MUSHROOM_COLLECTOR -> mushroomAmount += finalOutput;  // NEU
-                case WOOD_COLLECTOR -> woodAmount += finalOutput;          // NEU
-                default -> {} // Andere Klassen produzieren keine Ressourcen
+            for (ResourceType type : ResourceType.values()) {
+                if (!type.isRawResource()) continue;
+                int base = BalanceConfig.get().getInt("classes." + worker.getNpcClass().toCommandString()
+                    + ".output." + type.name().toLowerCase(Locale.ROOT));
+                int amount = (int) Math.ceil(base * speedMultiplier) * (doubleDrop ? 2 : 1);
+                if (amount > 0) {
+                    producedByClass.computeIfAbsent(worker.getNpcClass(), c -> new EnumMap<>(ResourceType.class))
+                        .merge(type, amount, Integer::sum);
+                }
             }
         }
 
-        // Base-Upgrade: Ressourcen-Ertrag-Bonus anwenden
-        double yieldMult = 1.0 + com.chaosstream.baseupgrade.BaseUpgradeManager.getInstance().getResourceYieldBonusPercent() / 100.0;
-        yieldMult *= com.chaosstream.cards.CardEffects.factor(com.chaosstream.cards.CardEffect.RESOURCE_YIELD); // MG9
-        stoneAmount = (int) (stoneAmount * yieldMult);
-        ironAmount = (int) (ironAmount * yieldMult);
-        goldAmount = (int) (goldAmount * yieldMult);
-        foodAmount = (int) (foodAmount * yieldMult);
-        mushroomAmount = (int) (mushroomAmount * yieldMult);
-        woodAmount = (int) (woodAmount * yieldMult);
-
-        // Füge Ressourcen hinzu
-        addResource(ResourceType.STONE, stoneAmount);
-        addResource(ResourceType.IRON, ironAmount);
-        addResource(ResourceType.GOLD, goldAmount);
-        addResource(ResourceType.RAW_FOOD, foodAmount);
-        addResource(ResourceType.MUSHROOM, mushroomAmount);  // NEU
-        addResource(ResourceType.WOOD, woodAmount);          // NEU
-
-        // Tracking für Resource-Flow Overlay
         ResourceFlowTracker tracker = ResourceFlowTracker.getInstance();
-        if (stoneAmount > 0) tracker.recordProduction(ResourceType.STONE, stoneAmount, "STONE_MINER");
-        if (ironAmount > 0) tracker.recordProduction(ResourceType.IRON, ironAmount, "IRON_MINER");
-        if (goldAmount > 0) tracker.recordProduction(ResourceType.GOLD, goldAmount, "GOLD_MINER");
-        if (foodAmount > 0) tracker.recordProduction(ResourceType.RAW_FOOD, foodAmount, "FARMER");
-        if (mushroomAmount > 0) tracker.recordProduction(ResourceType.MUSHROOM, mushroomAmount, "MUSHROOM_COLLECTOR");  // NEU
-        if (woodAmount > 0) tracker.recordProduction(ResourceType.WOOD, woodAmount, "WOOD_COLLECTOR");  // NEU
-
-        // Vergib XP (2 XP pro Ressource - erhöht für exponentielle Skalierung)
-        awardXPToClass(NPCClass.STONE_MINER, stoneAmount * 2);
-        awardXPToClass(NPCClass.IRON_MINER, ironAmount * 2);
-        awardXPToClass(NPCClass.GOLD_MINER, goldAmount * 2);
-        awardXPToClass(NPCClass.FARMER, foodAmount * 2);
-        awardXPToClass(NPCClass.MUSHROOM_COLLECTOR, mushroomAmount * 2);  // NEU
-        awardXPToClass(NPCClass.WOOD_COLLECTOR, woodAmount * 2);          // NEU
+        producedByClass.forEach((npcClass, amounts) -> {
+            int classTotal = 0;
+            for (Map.Entry<ResourceType, Integer> entry : amounts.entrySet()) {
+                int amount = (int) (entry.getValue() * yieldMult);
+                if (amount <= 0) continue;
+                produced.merge(entry.getKey(), amount, Integer::sum);
+                tracker.recordProduction(entry.getKey(), amount, npcClass.name());
+                classTotal += amount;
+            }
+            // XP: 2 je Ressource
+            awardXPToClass(npcClass, classTotal * 2);
+        });
+        produced.forEach(this::addResource);
 
         saveResources();
-        LOGGER.info("Ressourcen generiert: {} Stein, {} Eisen, {} Gold, {} Nahrung, {} Pilze, {} Holz",
-            stoneAmount, ironAmount, goldAmount, foodAmount, mushroomAmount, woodAmount);
+        LOGGER.info("Ressourcen generiert: {}", produced);
 
         // Base-Upgrade: XP für gelieferte Ressourcen
         com.chaosstream.baseupgrade.BaseUpgradeManager.getInstance().awardResourceDeliveredXP(
-            stoneAmount + ironAmount + goldAmount + foodAmount + mushroomAmount + woodAmount);
+            produced.values().stream().mapToInt(Integer::intValue).sum());
     }
 
     /**
-     * Verarbeitet Produktions-Ketten (alle 2 Min tagsüber)
+     * Verarbeitet die Produktions-Kette (alle 2 Min)
      */
     public void processProductionChains(MinecraftServer server) {
-        LOGGER.debug("Verarbeite Produktions-Ketten...");
-
-        // Koch: 2 RAW_FOOD → 1 COOKED_FOOD (max 5/Tag)
-        ProductionChain.processCook(this);
-
-        // Schmied: 5 IRON → 1 ARMOR, 5 WOOD → 5 AMMO
-        ProductionChain.processBlacksmith(this);
-
-        // Blaster (NEU): 5 STONE → 2 CEMENT, 2 GOLD → 1 REPAIR_KIT
-        ProductionChain.processBlaster(this);
-
-        // Alchemist: 2 MUSHROOM + 1 GOLD → 1 DAMAGE_POTION
-        ProductionChain.processAlchemist(this);
-
+        ProductionChain.processAmmo(this, NPCManager.getInstance().getWorkerCountByClass());
         saveResources();
     }
 
@@ -238,43 +184,19 @@ public class ResourceManager {
         // Worker-Count holen
         Map<NPCClass, Integer> workerCounts = NPCManager.getInstance().getWorkerCountByClass();
 
-        // Produktionsraten berechnen
-        // RESOURCE_GENERATION_INTERVAL = 2400 Ticks = 2 Minuten = 0.5 pro Minute
-        double generationsPerMinute = 60.0 / 2.0; // 30 Generierungen pro Stunde / 60 Min = 0.5 pro Minute
+        // RESOURCE_GENERATION_INTERVAL = 2400 Ticks = 2 Minuten
+        double generationsPerMinute = 0.5;
+        for (Map.Entry<NPCClass, Integer> entry : workerCounts.entrySet()) {
+            if (!entry.getKey().isCollector()) continue;
+            for (ResourceType type : ResourceType.values()) {
+                if (!type.isRawResource()) continue;
+                int output = BalanceConfig.get().getInt("classes." + entry.getKey().toCommandString()
+                    + ".output." + type.name().toLowerCase(Locale.ROOT));
+                rates.merge(type, entry.getValue() * output * generationsPerMinute, Double::sum);
+            }
+        }
 
-        // STONE
-        int stoneMinerCount = workerCounts.get(NPCClass.STONE_MINER);
-        double stonePerGeneration = stoneMinerCount * NPCClass.STONE_MINER.getDailyOutput();
-        rates.put(ResourceType.STONE, stonePerGeneration * generationsPerMinute);
-
-        // IRON
-        int ironMinerCount = workerCounts.get(NPCClass.IRON_MINER);
-        double ironPerGeneration = ironMinerCount * NPCClass.IRON_MINER.getDailyOutput();
-        rates.put(ResourceType.IRON, ironPerGeneration * generationsPerMinute);
-
-        // GOLD
-        int goldMinerCount = workerCounts.get(NPCClass.GOLD_MINER);
-        double goldPerGeneration = goldMinerCount * NPCClass.GOLD_MINER.getDailyOutput();
-        rates.put(ResourceType.GOLD, goldPerGeneration * generationsPerMinute);
-
-        // RAW_FOOD
-        int farmerCount = workerCounts.getOrDefault(NPCClass.FARMER, 0);
-        double foodPerGeneration = farmerCount * NPCClass.FARMER.getDailyOutput();
-        rates.put(ResourceType.RAW_FOOD, foodPerGeneration * generationsPerMinute);
-
-        // MUSHROOM (NEU)
-        int mushroomCount = workerCounts.getOrDefault(NPCClass.MUSHROOM_COLLECTOR, 0);
-        double mushroomPerGeneration = mushroomCount * NPCClass.MUSHROOM_COLLECTOR.getDailyOutput();
-        rates.put(ResourceType.MUSHROOM, mushroomPerGeneration * generationsPerMinute);
-
-        // WOOD (NEU)
-        int woodCount = workerCounts.getOrDefault(NPCClass.WOOD_COLLECTOR, 0);
-        double woodPerGeneration = woodCount * NPCClass.WOOD_COLLECTOR.getDailyOutput();
-        rates.put(ResourceType.WOOD, woodPerGeneration * generationsPerMinute);
-
-        // COOKED_FOOD, CEMENT, AMMO, ARMOR, DAMAGE_POTION werden von Produktionsketten produziert
-        // (Zu komplex für diese Version, lassen wir bei 0)
-
+        // Munition kommt aus der Produktionskette (hier nicht geschätzt)
         return rates;
     }
 
@@ -310,10 +232,16 @@ public class ResourceManager {
             JsonObject root = GSON.fromJson(reader, JsonObject.class);
             JsonObject resourcesObj = root.getAsJsonObject("resources");
 
-            for (ResourceType type : ResourceType.values()) {
-                String key = type.name().toLowerCase();
-                if (resourcesObj.has(key)) {
-                    resources.put(type, resourcesObj.get(key).getAsInt());
+            // Stände vor MG10 haben 12 Ressourcen: nach Gruppe zusammenrechnen (Original als .pre-mg10 sichern)
+            boolean legacy = resourcesObj.has("stone") || resourcesObj.has("iron");
+            if (legacy) {
+                java.nio.file.Files.copy(file.toPath(), new File(file.getPath() + ".pre-mg10").toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            for (String key : resourcesObj.keySet()) {
+                ResourceType type = ResourceType.fromString(key);
+                if (type != null) {
+                    resources.merge(type, resourcesObj.get(key).getAsInt(), Integer::sum);
                 }
             }
 

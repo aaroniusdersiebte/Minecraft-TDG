@@ -77,95 +77,26 @@ public class TheoreticalFlowCalculator {
             rates.put(type, 0.0);
         }
 
-        NPCManager npcManager = NPCManager.getInstance();
+        Map<NPCClass, Integer> activeCounts = getActiveWorkerCounts();
 
-        // Zähle aktive NPCs pro Klasse (ohne Follower, ohne Cooldown-NPCs)
-        Map<NPCClass, Integer> activeCounts = new EnumMap<>(NPCClass.class);
-        for (NPCClass npcClass : NPCClass.values()) {
-            activeCounts.put(npcClass, 0);
+        // Sammeln: Anzahl × Ausbeute je 2 Minuten
+        for (Map.Entry<NPCClass, Integer> entry : activeCounts.entrySet()) {
+            if (!entry.getKey().isCollector()) continue;
+            for (ResourceType type : ResourceType.values()) {
+                if (!type.isRawResource()) continue;
+                int output = com.chaosstream.config.BalanceConfig.get().getInt("classes."
+                    + entry.getKey().toCommandString() + ".output." + type.name().toLowerCase(java.util.Locale.ROOT));
+                rates.merge(type, entry.getValue() * output * PRODUCTIONS_PER_MINUTE, Double::sum);
+            }
         }
 
-        for (WorkerNPC worker : npcManager.getAllWorkers()) {
-            // Nur ACTIVE Workers
-            if (worker.getState() != WorkerNPC.WorkerState.ACTIVE) continue;
-
-            // Follower ausschließen - sammeln eigene Ressourcen
-            if (worker.isFollowing()) continue;
-
-            // NPCs in Klassenwechsel-Cooldown ausschließen
-            if (isInClassChangeCooldown(worker.getUuid())) continue;
-
-            NPCClass npcClass = worker.getNpcClass();
-            activeCounts.merge(npcClass, 1, Integer::sum);
-        }
-
-        // === ROHSTOFF-PRODUKTION (Sammler) ===
-        // Rate = Anzahl × dailyOutput × 0.5 (pro Minute, da 1× pro 2 Min)
-
-        rates.put(ResourceType.STONE,
-            activeCounts.get(NPCClass.STONE_MINER) * NPCClass.STONE_MINER.getDailyOutput() * PRODUCTIONS_PER_MINUTE);
-
-        rates.put(ResourceType.IRON,
-            activeCounts.get(NPCClass.IRON_MINER) * NPCClass.IRON_MINER.getDailyOutput() * PRODUCTIONS_PER_MINUTE);
-
-        rates.put(ResourceType.GOLD,
-            activeCounts.get(NPCClass.GOLD_MINER) * NPCClass.GOLD_MINER.getDailyOutput() * PRODUCTIONS_PER_MINUTE);
-
-        rates.put(ResourceType.RAW_FOOD,
-            activeCounts.get(NPCClass.FARMER) * NPCClass.FARMER.getDailyOutput() * PRODUCTIONS_PER_MINUTE);
-
-        rates.put(ResourceType.MUSHROOM,
-            activeCounts.get(NPCClass.MUSHROOM_COLLECTOR) * NPCClass.MUSHROOM_COLLECTOR.getDailyOutput() * PRODUCTIONS_PER_MINUTE);
-
-        rates.put(ResourceType.WOOD,
-            activeCounts.get(NPCClass.WOOD_COLLECTOR) * NPCClass.WOOD_COLLECTOR.getDailyOutput() * PRODUCTIONS_PER_MINUTE);
-
-        // === VERARBEITETE RESSOURCEN ===
-        // Verarbeiter produzieren basierend auf verfügbaren Rohstoffen
-        // Vereinfachung: Annahme dass genug Rohstoffe vorhanden sind
-
-        int cookCount = activeCounts.get(NPCClass.COOK);
-        int blacksmithCount = activeCounts.get(NPCClass.BLACKSMITH);
-        int blasterCount = activeCounts.get(NPCClass.BLASTER);
-        int alchemistCount = activeCounts.get(NPCClass.ALCHEMIST);
-
-        // Koch: max 5 Cooked Food pro Zyklus pro Koch
-        // Rate = min(verfügbare Raw Food / 2, 5 × Anzahl Köche) × 0.5
-        double maxCookedPerCycle = cookCount * recipe("cooked_food", "max_batches") * recipe("cooked_food", "output");
-        double rawFoodRate = rates.get(ResourceType.RAW_FOOD);
-        double cookedRate = Math.min(rawFoodRate / recipe("cooked_food", "input") * recipe("cooked_food", "output"), maxCookedPerCycle * PRODUCTIONS_PER_MINUTE);
-        rates.put(ResourceType.COOKED_FOOD, Math.max(0, cookedRate));
-
-        // Schmied: 5 Iron → 1 Armor, 5 Wood → 5 Ammo
-        if (blacksmithCount > 0) {
-            double ironRate = rates.get(ResourceType.IRON);
-            double armorRate = (ironRate / recipe("armor", "input")) * recipe("armor", "output") * PRODUCTIONS_PER_MINUTE;
-            rates.put(ResourceType.ARMOR, Math.max(0, armorRate));
-
-            double woodRate = rates.get(ResourceType.WOOD);
-            double ammoRate = (woodRate / recipe("ammo", "input")) * recipe("ammo", "output") * PRODUCTIONS_PER_MINUTE;
-            rates.put(ResourceType.AMMO, Math.max(0, ammoRate));
-        }
-
-        // Blaster: 5 Stone → 2 Cement, 2 Gold → 1 Repair Kit
-        if (blasterCount > 0) {
-            double stoneRate = rates.get(ResourceType.STONE);
-            double cementRate = (stoneRate / recipe("cement", "input")) * recipe("cement", "output") * PRODUCTIONS_PER_MINUTE;
-            rates.put(ResourceType.CEMENT, Math.max(0, cementRate));
-
-            double goldRate = rates.get(ResourceType.GOLD);
-            double repairRate = (goldRate / recipe("repair_kit", "input")) * recipe("repair_kit", "output") * PRODUCTIONS_PER_MINUTE;
-            rates.put(ResourceType.REPAIR_KIT, Math.max(0, repairRate));
-        }
-
-        // Alchemist: 5 Mushroom → 1 Damage Potion
-        if (alchemistCount > 0) {
-            double mushroomRate = rates.get(ResourceType.MUSHROOM);
-            double potionRate = (mushroomRate / recipe("damage_potion", "input")) * recipe("damage_potion", "output") * PRODUCTIONS_PER_MINUTE;
-            rates.put(ResourceType.DAMAGE_POTION, Math.max(0, potionRate));
-        }
+        rates.put(ResourceType.AMMO, maxAmmoBatches(activeCounts) * recipe("ammo", "output") * PRODUCTIONS_PER_MINUTE);
 
         return rates;
+    }
+
+    private static int maxAmmoBatches(Map<NPCClass, Integer> counts) {
+        return recipe("ammo", "max_batches") * ProductionChain.ammoWorkPower(counts);
     }
 
     private static int recipe(String name, String key) {
@@ -185,42 +116,9 @@ public class TheoreticalFlowCalculator {
             rates.put(type, 0.0);
         }
 
-        NPCManager npcManager = NPCManager.getInstance();
-        Map<NPCClass, Integer> activeCounts = getActiveWorkerCounts();
-
-        int cookCount = activeCounts.getOrDefault(NPCClass.COOK, 0);
-        int blacksmithCount = activeCounts.getOrDefault(NPCClass.BLACKSMITH, 0);
-        int blasterCount = activeCounts.getOrDefault(NPCClass.BLASTER, 0);
-        int alchemistCount = activeCounts.getOrDefault(NPCClass.ALCHEMIST, 0);
-
-        // Verarbeitungs-Verbrauch (Rohstoffe werden konsumiert)
-        // Koch: 2 Raw Food → 1 Cooked (max 5 pro Zyklus × Anzahl)
-        if (cookCount > 0) {
-            double rawFoodConsumption = cookCount * recipe("cooked_food", "max_batches")
-                * recipe("cooked_food", "input") * PRODUCTIONS_PER_MINUTE;
-            rates.put(ResourceType.RAW_FOOD, rawFoodConsumption);
-        }
-
-        // Schmied: 5 Iron → Armor, 5 Wood → Ammo
-        if (blacksmithCount > 0) {
-            // Annahme: Schmied verarbeitet alles was verfügbar ist
-            Map<ResourceType, Double> prodRates = calculateProductionRates();
-            rates.put(ResourceType.IRON, prodRates.get(ResourceType.IRON));
-            rates.put(ResourceType.WOOD, prodRates.get(ResourceType.WOOD));
-        }
-
-        // Blaster: 5 Stone → Cement, 2 Gold → Repair Kit
-        if (blasterCount > 0) {
-            Map<ResourceType, Double> prodRates = calculateProductionRates();
-            rates.put(ResourceType.STONE, prodRates.get(ResourceType.STONE));
-            rates.put(ResourceType.GOLD, prodRates.get(ResourceType.GOLD));
-        }
-
-        // Alchemist: 5 Mushroom → Potion
-        if (alchemistCount > 0) {
-            Map<ResourceType, Double> prodRates = calculateProductionRates();
-            rates.put(ResourceType.MUSHROOM, prodRates.get(ResourceType.MUSHROOM));
-        }
+        // Nur die Munitions-Kette verbraucht planbar
+        rates.put(ResourceType.MATERIAL,
+            maxAmmoBatches(getActiveWorkerCounts()) * recipe("ammo", "input") * PRODUCTIONS_PER_MINUTE);
 
         return rates;
     }
@@ -251,16 +149,9 @@ public class TheoreticalFlowCalculator {
      */
     public String getMainProducer(ResourceType type) {
         return switch (type) {
-            case STONE -> "STONE_MINER";
-            case IRON -> "IRON_MINER";
-            case GOLD -> "GOLD_MINER";
-            case RAW_FOOD -> "FARMER";
-            case MUSHROOM -> "MUSHROOM_COLLECTOR";
-            case WOOD -> "WOOD_COLLECTOR";
-            case COOKED_FOOD -> "COOK";
-            case CEMENT, REPAIR_KIT -> "BLASTER";
-            case AMMO, ARMOR -> "BLACKSMITH";
-            case DAMAGE_POTION -> "ALCHEMIST";
+            case MATERIAL, METAL -> "MINER";
+            case FOOD -> "FARMER";
+            case AMMO -> "CRAFTER";
         };
     }
 
@@ -269,18 +160,9 @@ public class TheoreticalFlowCalculator {
      */
     public String getMainConsumer(ResourceType type) {
         return switch (type) {
-            case STONE -> "BLASTER";
-            case IRON -> "BLACKSMITH";
-            case GOLD -> "BLASTER";
-            case RAW_FOOD -> "COOK";
-            case MUSHROOM -> "ALCHEMIST";
-            case WOOD -> "BLACKSMITH";
-            case COOKED_FOOD -> "NPCs";
-            case CEMENT -> "BUILDER";
-            case REPAIR_KIT -> "BUILDER";
+            case MATERIAL -> "CRAFTER";
+            case METAL, FOOD -> "NPCs";
             case AMMO -> "TOWERS";
-            case ARMOR -> "NPCs";
-            case DAMAGE_POTION -> "NPCs";
         };
     }
 

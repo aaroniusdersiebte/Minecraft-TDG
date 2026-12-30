@@ -91,8 +91,10 @@ public class RevivalManager {
      */
     private void updateRevivalInterval() {
         Map<NPCClass, Integer> counts = NPCManager.getInstance().getWorkerCountByClass();
-        Integer healerCount = counts.get(NPCClass.HEALER);
-        activeHealerCount = healerCount != null ? healerCount : 0;
+        activeHealerCount = 0;
+        for (Map.Entry<NPCClass, Integer> entry : counts.entrySet()) {
+            if (entry.getKey().heals()) activeHealerCount += entry.getValue();
+        }
 
         // Intervall nur relevant wenn Heiler vorhanden
         revivalInterval = switch (activeHealerCount) {
@@ -113,7 +115,7 @@ public class RevivalManager {
         // Check Ressourcen: Essen (MP8: chaos-balance.json "costs.revival_food")
         int foodCost = BalanceConfig.get().getInt("costs.revival_food");
         ResourceManager resourceManager = ResourceManager.getInstance();
-        if (!resourceManager.consumeResource(ResourceType.COOKED_FOOD, foodCost)) {
+        if (!resourceManager.consumeResource(ResourceType.FOOD, foodCost)) {
             LOGGER.warn("Nicht genug Essen für Revival! (benötigt: {})", foodCost);
             queue.add(entry.npc, entry.deathTime, entry.deathPos);  // Zurück in Queue
             return;
@@ -121,7 +123,7 @@ public class RevivalManager {
 
         // Tracking für Resource-Flow Overlay
         com.chaosstream.economy.ResourceFlowTracker.getInstance()
-            .recordConsumption(ResourceType.COOKED_FOOD, foodCost, "REVIVAL");
+            .recordConsumption(ResourceType.FOOD, foodCost, "REVIVAL");
 
         // Respawn
         ServerWorld world = server.getOverworld();
@@ -205,6 +207,8 @@ public class RevivalManager {
                 entryJson.addProperty("uuid", entry.npc.getUuid().toString());
                 entryJson.addProperty("viewer_name", entry.npc.getViewerName());
                 entryJson.addProperty("class", entry.npc.getNpcClass().name());
+                entryJson.addProperty("class_version", 2);
+                entryJson.addProperty("level", entry.npc.getLevel());
                 entryJson.addProperty("death_time", entry.deathTime);
 
                 JsonObject posJson = new JsonObject();
@@ -244,7 +248,9 @@ public class RevivalManager {
 
                 UUID uuid = UUID.fromString(entryJson.get("uuid").getAsString());
                 String viewerName = entryJson.get("viewer_name").getAsString();
-                NPCClass npcClass = NPCClass.valueOf(entryJson.get("class").getAsString());
+                NPCClass npcClass = NPCClass.fromSave(entryJson.get("class").getAsString(),
+                    entryJson.has("class_version") ? entryJson.get("class_version").getAsInt() : 0,
+                    entryJson.has("level") ? entryJson.get("level").getAsInt() : 1);
                 long deathTime = entryJson.get("death_time").getAsLong();
 
                 JsonObject posJson = entryJson.getAsJsonObject("death_pos");

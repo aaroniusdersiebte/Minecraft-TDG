@@ -1,6 +1,7 @@
 package com.chaosstream.sim;
 
 import com.chaosstream.config.BalanceConfig;
+import com.chaosstream.npc.NPCClass;
 import com.chaosstream.util.DataFiles;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -29,7 +30,7 @@ public final class BalancingSimulator {
               --log <Datei>        anderes Log
               --config <Datei>     andere chaos-balance.json (zum Ausprobieren neuer Zahlen)
               --npcs <Datei>       npcs.json für die NPC-Aufstellung
-              --workers a=2,b=1    NPC-Aufstellung von Hand (stone_miner, iron_miner, …)
+              --workers a=2,b=1    NPC-Aufstellung von Hand (gatherer, miner, farmer, …)
               --towers archer=2    Türme (archer, cannon, healer, armor)
               --chaos 0,100,300    Chaos-Stufen für den Wellen-Testlauf
               --days 5  --speed 0  --expertise 0  --yield 0  --deaths 1  --duty 0.3  --core <HP> (Standard: letztes core_hp_max im Log, sonst 100)
@@ -92,9 +93,9 @@ public final class BalancingSimulator {
             throw new IllegalArgumentException("npcs.json nicht gefunden: " + npcs);
         } else {
             out.append("_Keine ").append(npcs).append(" – erfundene Standard-Aufstellung (--workers/--npcs)._\n\n");
-            workers = counts("stone_miner=2,iron_miner=2,gold_miner=1,farmer=2,mushroom_collector=1,wood_collector=2");
+            workers = counts("gatherer=3,miner=3,farmer=3,fighter=2,crafter=2,healer=1");
         }
-        workers.keySet().forEach(name -> config.getInt("classes." + name + ".daily_output"));
+        workers = normalizeClasses(workers);
         Map<String, Integer> towers = counts(options.getOrDefault("towers", "archer=2,cannon=1,healer=1"));
         towers.keySet().forEach(name -> config.getInt("towers." + name + ".cooldown_ticks"));
 
@@ -153,9 +154,25 @@ public final class BalancingSimulator {
     private static Map<String, Integer> workersFromNpcs(Path file) throws IOException {
         Map<String, Integer> workers = new LinkedHashMap<>();
         JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
-        root.getAsJsonArray("npcs").forEach(npc -> workers.merge(
-                npc.getAsJsonObject().get("class").getAsString().toLowerCase(Locale.ROOT), 1, Integer::sum));
+        root.getAsJsonArray("npcs").forEach(element -> {
+            JsonObject npc = element.getAsJsonObject();
+            NPCClass npcClass = NPCClass.fromSave(npc.get("class").getAsString(),
+                    npc.has("class_version") ? npc.get("class_version").getAsInt() : 0,
+                    npc.has("level") ? npc.get("level").getAsInt() : 1);
+            workers.merge(npcClass.toCommandString(), 1, Integer::sum);
+        });
         return workers;
+    }
+
+    /** Alte und deutsche Klassennamen auf die heutigen abbilden; Unbekanntes ist ein Fehler. */
+    private static Map<String, Integer> normalizeClasses(Map<String, Integer> workers) {
+        Map<String, Integer> result = new LinkedHashMap<>();
+        workers.forEach((name, count) -> {
+            NPCClass npcClass = NPCClass.parse(name);
+            if (npcClass == null) throw new IllegalArgumentException("Unbekannte NPC-Klasse: " + name);
+            result.merge(npcClass.toCommandString(), count, Integer::sum);
+        });
+        return result;
     }
 
     static Map<String, Integer> counts(String text) {

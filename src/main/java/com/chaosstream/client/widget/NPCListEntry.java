@@ -238,11 +238,15 @@ public class NPCListEntry extends AlwaysSelectedEntryListWidget.Entry<NPCListEnt
 
     private int getClassColor(String jobClass) {
         // Klassenbasierte Farben
-        if (jobClass.contains("Heiler") || jobClass.contains("Healer")) return 0xFF00FF00;
-        if (jobClass.contains("Schmied") || jobClass.contains("Blacksmith")) return 0xFFFF8C00;
-        if (jobClass.contains("Sammler") || jobClass.contains("Gatherer")) return 0xFF00CED1;
-        if (jobClass.contains("Wächter") || jobClass.contains("Guard")) return 0xFFFF4444;
-        if (jobClass.contains("Koch") || jobClass.contains("Cook")) return 0xFFFFD700;
+        for (com.chaosstream.npc.NPCClass c : com.chaosstream.npc.NPCClass.values()) {
+            if (!c.getDisplayName().equals(jobClass)) continue;
+            return switch (c.getRole()) {
+                case FIGHTER -> 0xFFFF4444;
+                case GATHERER -> 0xFF00CED1;
+                case CRAFTER -> 0xFFFF8C00;
+                case HEALER -> 0xFF00FF00;
+            };
+        }
         return 0xFF4169E1; // Default: Royal Blue
     }
 

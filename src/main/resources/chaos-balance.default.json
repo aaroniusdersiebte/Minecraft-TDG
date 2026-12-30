@@ -14,6 +14,10 @@
     "powder_ban": { "bonus": 2, "malus": 0.1 },
     "morning_blessing": { "bonus": 20, "malus": 0.15 }
   },
+  "raid": {
+    "max_active": 8,
+    "max_waiting": 30
+  },
   "traps": {
     "max_total": 60,
     "build_ticks": 100,
@@ -22,6 +26,11 @@
     "spikes": { "cost": { "material": 2, "metal": 1 }, "uses": 30, "damage": 3 },
     "barricade": { "cost": { "material": 2 }, "uses": 40 },
     "tar": { "cost": { "material": 2 }, "uses": 60, "slowness": 3 }
+  },
+  "stream_events": {
+    "supply": { "resources": 20 },
+    "gift": { "fireworks_per_sub": 2, "max_fireworks": 30, "buff_seconds": 60, "seconds_per_sub": 15, "max_buff_seconds": 600 },
+    "raid": { "max_allies": 20, "duration_seconds": 600, "health": 24, "damage": 5 }
   },
   "quests": {
     "wall_side": { "min_missing": 3, "reward_resources": 30, "reward_xp": 30 },

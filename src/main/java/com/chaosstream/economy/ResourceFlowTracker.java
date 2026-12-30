@@ -194,18 +194,10 @@ public class ResourceFlowTracker {
      */
     private String generateRecommendation(ResourceType type) {
         return switch (type) {
-            case STONE -> "+1 Stein-Sammler";
-            case IRON -> "+1 Eisen-Sammler";
-            case GOLD -> "+1 Gold-Sammler";
-            case RAW_FOOD -> "+1 Farmer";
-            case MUSHROOM -> "+1 Pilz-Sammler";                               // NEU
-            case WOOD -> "+1 Holz-Sammler";                                   // NEU
-            case CEMENT -> "+1 Bastler oder +1 Stein-Sammler";
-            case AMMO -> "+1 Schmied oder +1 Holz-Sammler";                   // GEÄNDERT: Holz statt Eisen
-            case COOKED_FOOD -> "+1 Koch oder +1 Farmer";
-            case REPAIR_KIT -> "+1 Bastler oder +1 Gold-Sammler";
-            case ARMOR -> "+1 Schmied oder +1 Eisen-Sammler";                 // NEU
-            case DAMAGE_POTION -> "+1 Alchemist oder +1 Pilz-Sammler";
+            case MATERIAL -> "+1 Sammler oder Bergmann";
+            case METAL -> "+1 Bergmann oder Sammler";
+            case FOOD -> "+1 Bauer oder Sammler";
+            case AMMO -> "+1 Handwerker oder Schmied";
         };
     }
 

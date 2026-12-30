@@ -4,6 +4,7 @@ import com.chaosstream.combat.AlchemistBuffSystem;
 import com.chaosstream.npc.NPCClass;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
+import com.chaosstream.npc.HostileCache;
 import com.chaosstream.npc.TargetingUtils;
 import com.chaosstream.npc.stats.StatApplicationManager;
 import com.chaosstream.npc.stats.XPManager;
@@ -14,11 +15,10 @@ import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Vec3d;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 
@@ -59,6 +59,16 @@ public class FollowerGoals {
         // FIX: Grace-Period nach Goal-Erstellung (verhindert sofortiges Abbrechen nach Modus-Wechsel)
         private int gracePeriodTicks = 40; // 2 Sekunden Grace-Period
         private static final int GRACE_PERIOD_DURATION = 40;
+
+        // Ziel-Neubewertung im laufenden Kampf (alle 1 s, mit Hysterese)
+        private int retargetTicks = 0;
+        private static final int RETARGET_INTERVAL = 20;
+
+        // Neu-Pathen wenn Ziel sich deutlich bewegt
+        private int repathTicks = 0;
+        private Vec3d lastPathTargetPos = null;
+
+        private final StuckDetector stuckDetector = new StuckDetector();
 
         public FollowerCombatGoal(CustomWorkerEntity worker, NPCClass npcClass) {
             this.worker = worker;
@@ -121,7 +131,7 @@ public class FollowerGoals {
                 return false;
             }
 
-            target = findNearestHostileMob();
+            target = findBestHostileMob();
 
             if (target != null) {
                 combatStartPos = this.worker.getBlockPos();
@@ -178,8 +188,14 @@ public class FollowerGoals {
         public void start() {
             // Reset Grace-Period bei Kampfstart
             gracePeriodTicks = GRACE_PERIOD_DURATION;
+            retargetTicks = 0;
+            repathTicks = 0;
+            lastPathTargetPos = null;
+            stuckDetector.reset();
 
             if (target != null) {
+                // Anti-Zerg: Registrierung erst beim Goal-Start (in canStart würde sie leaken)
+                CombatGoals.registerAsAttacker(target);
                 worker.getLookControl().lookAt(target, 30.0f, 30.0f);
 
                 // Setze Combat-Flag
@@ -201,6 +217,19 @@ public class FollowerGoals {
                 return;
             }
 
+            // Alle 1 s: deutlich besseres Ziel in Reichweite? → wechseln (Anti-Zerg wird umgehängt)
+            if (++retargetTicks >= RETARGET_INTERVAL) {
+                retargetTicks = 0;
+                updateDistancesFromMode();
+                HostileEntity better = CombatGoals.switchIfBetter(worker, target, findCandidates());
+                if (better != null) {
+                    target = better;
+                    lastPathTargetPos = null;
+                    stuckDetector.reset();
+                    worker.getNavigation().stop();
+                }
+            }
+
             // Schaue Ziel an
             worker.getLookControl().lookAt(target, 30.0f, 30.0f);
 
@@ -211,6 +240,7 @@ public class FollowerGoals {
             // In Angriffsreichweite?
             if (distanceToTarget <= ATTACK_RANGE * ATTACK_RANGE) {
                 worker.getNavigation().stop();
+                stuckDetector.reset();
 
                 // Greife an!
                 if (attackCooldown == 0) {
@@ -258,18 +288,34 @@ public class FollowerGoals {
                     if (this.worker.getWorld() instanceof ServerWorld serverWorld) {
                         serverWorld.playSound(null, this.worker.getBlockPos(),
                             SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, net.minecraft.sound.SoundCategory.HOSTILE,
-                            0.7f, 1.0f);
+                            com.chaosstream.util.SoundMix.v(0.7f), 1.0f);
                     }
                 }
             } else {
-                // Verfolge Ziel - nur neu-pathen wenn nötig
-                if (this.worker.getNavigation().isIdle() || !this.worker.getNavigation().isFollowingPath()) {
+                // Verfolge Ziel - neu pathen wenn Navigation fertig ODER Ziel sich deutlich bewegt hat
+                repathTicks++;
+                boolean targetMoved = repathTicks >= 10 && lastPathTargetPos != null
+                    && target.getPos().squaredDistanceTo(lastPathTargetPos) > 4.0;
+                if (this.worker.getNavigation().isIdle() || !this.worker.getNavigation().isFollowingPath() || targetMoved) {
                     LOGGER.debug("[FollowerCombat] Navigiere zu Target (Distance: {})",
                         String.format("%.2f", Math.sqrt(distanceToTarget)));
+                    repathTicks = 0;
+                    lastPathTargetPos = target.getPos();
                     worker.getNavigation().startMovingTo(target, 1.0);
-                } else {
-                    LOGGER.debug("[FollowerCombat] Navigation läuft bereits (Distance: {})",
-                        String.format("%.2f", Math.sqrt(distanceToTarget)));
+                }
+
+                // Stuck-Erkennung: läuft, kommt aber nicht voran
+                switch (stuckDetector.tick(worker)) {
+                    case REPATH -> {
+                        worker.getNavigation().stop();
+                        worker.getNavigation().startMovingTo(target, 1.0);
+                        lastPathTargetPos = target.getPos();
+                    }
+                    case UNSTUCK -> {
+                        StuckDetector.unstuck(worker, target.getPos());
+                        lastPathTargetPos = null;
+                    }
+                    default -> { }
                 }
             }
 
@@ -288,8 +334,17 @@ public class FollowerGoals {
                 npcWorker.setInCombat(false);
             }
 
+            // Anti-Zerg: abmelden (target danach null → kein doppeltes Unregister bei zweitem stop())
+            if (target != null) {
+                CombatGoals.unregisterAsAttacker(target);
+            }
+
             target = null;
             combatStartPos = null;
+            retargetTicks = 0;
+            repathTicks = 0;
+            lastPathTargetPos = null;
+            stuckDetector.reset();
             worker.getNavigation().stop();
             // Setze Cooldown zurück für schnelleren nächsten Kampf
             attackCooldown = 0;
@@ -298,18 +353,23 @@ public class FollowerGoals {
         }
 
 
-        private HostileEntity findNearestHostileMob() {
-            // Nutze die dynamische combatRange
-            Box searchBox = this.worker.getBoundingBox().expand(this.combatRange);
-            List<HostileEntity> mobs = this.worker.getWorld().getEntitiesByClass(
-                HostileEntity.class, searchBox,
-                // FIX: canSee() Check entfernt - verursacht Freeze wenn Target hinter Wand/im Core verschwindet
-                entity -> entity.isAlive() && TargetingUtils.isTargetWithinVerticalRange(worker, entity, 5.0)
-            );
+        /**
+         * Kandidaten in der (modusabhängigen) combatRange aus dem zentralen Gegner-Cache.
+         * Kein canSee()-Check (verursacht Freeze wenn Target hinter Wand/im Core verschwindet).
+         */
+        private List<HostileEntity> findCandidates() {
+            return HostileCache.queryRadius(this.worker.getWorld(), this.worker.getPos(), this.combatRange,
+                entity -> TargetingUtils.isTargetWithinVerticalRange(worker, entity, 5.0));
+        }
 
-            return mobs.stream()
-                .min(Comparator.comparingDouble(this.worker::squaredDistanceTo))
-                .orElse(null);
+        /**
+         * Bestes Ziel per Bewertung (Distanz, Core-Nähe, Bedrohung, Rest-HP, Anti-Zerg).
+         */
+        private HostileEntity findBestHostileMob() {
+            List<HostileEntity> mobs = findCandidates();
+            if (mobs.isEmpty()) return null;
+            return TargetScoring.selectBest(this.worker, TargetScoring.filterAvailable(mobs, null),
+                TargetScoring.corePosOrNull(), null);
         }
 
         private net.minecraft.server.network.ServerPlayerEntity getOwnerPlayer(WorkerNPC npcWorker) {
@@ -319,11 +379,7 @@ public class FollowerGoals {
         }
 
         private float getDamageForClass(NPCClass npcClass) {
-            return switch (npcClass) {
-                case STONE_MINER, IRON_MINER, GOLD_MINER, FARMER, MUSHROOM_COLLECTOR, WOOD_COLLECTOR -> 4.0f;
-                case COOK, BLACKSMITH, BLASTER, ALCHEMIST -> 3.0f;
-                case HEALER, BUILDER -> 2.0f;
-            };
+            return npcClass.getMeleeDamage();
         }
     }
 
@@ -342,6 +398,14 @@ public class FollowerGoals {
 
         private int updateTicks = UPDATE_INTERVAL;
         private static final int UPDATE_INTERVAL = 5;
+
+        // PERFORMANCE: Pfad nur alle REPATH_INTERVAL Ticks bzw. bei deutlicher Owner-Bewegung neu berechnen
+        private int repathTicks = 0;
+        private static final int REPATH_INTERVAL = 10;
+        private Vec3d lastOwnerPos = null;
+        private double lastSpeed = 0.0;
+
+        private final StuckDetector stuckDetector = new StuckDetector();
 
         public FollowPlayerGoal(CustomWorkerEntity worker) {
             this.worker = worker;
@@ -425,10 +489,35 @@ public class FollowerGoals {
             }
 
             double speed = distance > maxDistance ? 0.7 : 0.5; // Reduziert von 1.2/0.8
-            this.worker.getNavigation().startMovingTo(owner, speed);
+            repathTicks++;
+            boolean ownerMoved = lastOwnerPos == null || owner.getPos().squaredDistanceTo(lastOwnerPos) > 2.0;
+            if (this.worker.getNavigation().isIdle() || speed != lastSpeed
+                || (repathTicks >= REPATH_INTERVAL && ownerMoved)) {
+                repathTicks = 0;
+                lastOwnerPos = owner.getPos();
+                lastSpeed = speed;
+                this.worker.getNavigation().startMovingTo(owner, speed);
+            }
+
+            // Stuck-Erkennung: 2x neu pathen, dann vorhandene Teleport-Logik zum Owner nutzen
+            switch (stuckDetector.tick(this.worker)) {
+                case REPATH -> {
+                    this.worker.getNavigation().stop();
+                    this.worker.getNavigation().startMovingTo(owner, speed);
+                    lastOwnerPos = owner.getPos();
+                }
+                case UNSTUCK -> {
+                    this.worker.getJumpControl().setActive();
+                    teleportToOwner();
+                    lastOwnerPos = null;
+                }
+                default -> { }
+            }
         }
 
         private void teleportToOwner() {
+            stuckDetector.reset();
+            this.worker.getNavigation().stop();
             BlockPos targetPos = owner.getBlockPos();
             worker.teleport(
                 owner.getServerWorld(),
@@ -460,6 +549,10 @@ public class FollowerGoals {
         @Override
         public void stop() {
             owner = null;
+            repathTicks = 0;
+            lastOwnerPos = null;
+            lastSpeed = 0.0;
+            stuckDetector.reset();
             worker.getNavigation().stop();
         }
     }

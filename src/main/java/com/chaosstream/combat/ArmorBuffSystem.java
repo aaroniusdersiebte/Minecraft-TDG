@@ -1,5 +1,6 @@
 package com.chaosstream.combat;
 
+import com.chaosstream.config.BalanceConfig;
 import com.chaosstream.economy.ResourceManager;
 import com.chaosstream.economy.ResourceType;
 import com.chaosstream.economy.ResourceFlowTracker;
@@ -31,7 +32,8 @@ public class ArmorBuffSystem {
      */
     public static void activateArmorBuffs(MinecraftServer server) {
         ResourceManager rm = ResourceManager.getInstance();
-        int availableArmor = rm.getResourceCount(ResourceType.ARMOR);
+        int cost = BalanceConfig.get().getInt("costs.armor_buff");
+        int availableArmor = rm.getResourceCount(ResourceType.METAL) / Math.max(1, cost);
 
         if (availableArmor <= 0) {
             LOGGER.info("Keine Rüstung verfügbar - keine Armor-Buffs");
@@ -86,8 +88,8 @@ public class ArmorBuffSystem {
 
         // Verbrauche Rüstung
         if (buffedCount > 0) {
-            rm.consumeResource(ResourceType.ARMOR, buffedCount);
-            ResourceFlowTracker.getInstance().recordConsumption(ResourceType.ARMOR, buffedCount, "ARMOR_BUFF");
+            rm.consumeResource(ResourceType.METAL, buffedCount * cost);
+            ResourceFlowTracker.getInstance().recordConsumption(ResourceType.METAL, buffedCount * cost, "ARMOR_BUFF");
         }
 
         LOGGER.info("Armor-Buffs aktiviert: {} NPCs mit +{} HP + Glowing", buffedCount, (int) ARMOR_HP_BOOST);

@@ -292,7 +292,7 @@ public class SpawnHandler {
                 ServerWorld world = player.getServerWorld();
 
                 // Parse NPC-Klasse
-                com.chaosstream.npc.NPCClass npcClass = com.chaosstream.npc.NPCClass.fromString(className);
+                com.chaosstream.npc.NPCClass npcClass = com.chaosstream.npc.NPCClass.parseRole(className);
 
                 if (npcClass == null) {
                     ChaosMod.LOGGER.warn("Ungültige NPC-Klasse: {}", className);

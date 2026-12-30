@@ -123,6 +123,13 @@ public class XPManager {
         LOGGER.info("Worker {} ist jetzt Level {} (Überschuss-XP: {})",
             worker.getViewerName(), worker.getLevel(), worker.getXP());
 
+        // MG10: Spezialisierung wird frei
+        if (worker.getLevel() == com.chaosstream.npc.NPCClass.SPEC_LEVEL && !worker.getNpcClass().isSpecialization()) {
+            var specs = worker.getNpcClass().specializations();
+            com.chaosstream.overlay.EventTicker.add("spec", "⭐", worker.getViewerName() + " kann sich spezialisieren: !spec 1 "
+                + specs.get(0).getDisplayName() + " / !spec 2 " + specs.get(1).getDisplayName());
+        }
+
         // Generiere 3 zufällige Optionen
         List<LevelUpOption> options = generateOptions();
 
@@ -381,6 +388,8 @@ public class XPManager {
 
                 JsonObject frontJson = entries.get(0).toJson();
                 frontJson.addProperty("queued_count", entries.size());
+                com.chaosstream.npc.ViewerNpcExporter.addSpecOptions(frontJson,
+                    com.chaosstream.npc.NPCManager.getInstance().getWorkerByUUID(entries.get(0).getWorkerUUID()));
 
                 JsonArray queuedArray = new JsonArray();
                 for (int i = 1; i < entries.size(); i++) {

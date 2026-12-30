@@ -99,10 +99,9 @@ public class BossRewardManager {
 
     private ResourceType bonusResourceFor(BossType type) {
         return switch (type) {
-            case FIRE -> ResourceType.GOLD;
-            case ICE -> ResourceType.IRON;
-            case POISON -> ResourceType.RAW_FOOD;
-            case LIGHTNING -> ResourceType.STONE;
+            case FIRE, ICE -> ResourceType.METAL;
+            case POISON -> ResourceType.FOOD;
+            case LIGHTNING -> ResourceType.MATERIAL;
         };
     }
 

@@ -68,15 +68,14 @@ final class NpcAi {
         // ========== PRIORITÄT 1: KAMPF (NICHT für Schmied!) ==========
         // Greife Mobs an (auch tagsüber!) - HÖHERE Priorität als Arbeit!
         // ABER: Schmied hat Tower-Reload als höchste Priorität!
-        if (npcClass != NPCClass.BLACKSMITH) {
+        if (npcClass.getRole() != NPCClass.Role.CRAFTER) {
             worker.goalSelector.add(1, new CombatGoals.AttackHostileMobsGoal(worker, npcClass));
         }
 
         // ========== PRIORITÄT 2: WORKPLACE-BINDING ==========
-        // ABER: Builder muss mobil sein um Wände zu reparieren → KEIN StayAtWorkplace!
-        // ABER: Schmied muss mobil sein um Türme nachzuladen → KEIN StayAtWorkplace!
+        // ABER: Handwerker müssen mobil sein (Mauern, Türme) → KEIN StayAtWorkplace!
         // FIX: Priorität 2 statt 0, damit Kampf Vorrang hat!
-        if (workplace != null && npcClass != NPCClass.BUILDER && npcClass != NPCClass.BLACKSMITH) {
+        if (workplace != null && npcClass.getRole() != NPCClass.Role.CRAFTER) {
             worker.goalSelector.add(2, new WorkGoals.StayAtWorkplaceGoal(worker, workplace));
 
             // Priorität 4: Wandere in kleinem Radius (Idle-Animation, niedrige Priorität)
@@ -85,36 +84,29 @@ final class NpcAi {
 
         // ========== PRIORITÄT 3: ARBEIT ==========
         // Klassen-spezifische Tag-AI (nach Kampf und Workplace-Binding)
-        switch (npcClass) {
+        switch (npcClass.getRole()) {
             // SAMMLER: Gehe zu Workplace, sammle Ressourcen
-            case STONE_MINER, IRON_MINER, GOLD_MINER, FARMER,
-                 MUSHROOM_COLLECTOR, WOOD_COLLECTOR -> {  // NEU: Pilz- und Holz-Sammler
-                worker.goalSelector.add(3, new WorkGoals.MoveToWorkplaceGoal(worker, npcClass));
-            }
+            case GATHERER -> worker.goalSelector.add(3, new WorkGoals.MoveToWorkplaceGoal(worker, npcClass));
 
-            // VERARBEITER: Bleibe bei Workplace, verarbeite Ressourcen
-            case COOK, ALCHEMIST, BLASTER -> {  // NEU: Blaster hinzugefügt
-                worker.goalSelector.add(3, new WorkGoals.WorkAtWorkplaceGoal(worker, npcClass));
-            }
+            // KÄMPFER: nur Kampf (P1) und Arbeitsplatz-Bindung
+            case FIGHTER -> { }
 
-            // BLACKSMITH: Spezial - lädt auch tagsüber Türme nach!
-            case BLACKSMITH -> {
-                // Priorität 1: Tower-Reload hat HÖCHSTE Priorität (kein Kampf für Schmied!)
-                worker.goalSelector.add(1, new ReloadTowerGoal(worker));
-                // Priorität 3: Normale Arbeit wenn keine Türme Reload brauchen
-                worker.goalSelector.add(3, new WorkGoals.WorkAtWorkplaceGoal(worker, npcClass));
-                // Priorität 5: Kampf nur als letzte Option (niedrigste Arbeitspriorität)
+            // HANDWERKER: Türme nachladen und/oder reparieren; Kampf nur als letzte Option
+            case CRAFTER -> {
+                if (npcClass.reloadsTowers()) {
+                    worker.goalSelector.add(1, new ReloadTowerGoal(worker));
+                }
+                if (npcClass.repairs()) {
+                    worker.goalSelector.add(2, new WorkGoals.RepairCoreGoal(worker)); // Core-Repair wichtiger
+                    worker.goalSelector.add(3, new WorkGoals.RepairWallGoal(worker));
+                    worker.goalSelector.add(3, new WorkGoals.BuildTrapGoal(worker)); // MG11
+                }
+                worker.goalSelector.add(4, new WorkGoals.WorkAtWorkplaceGoal(worker, npcClass));
                 worker.goalSelector.add(5, new CombatGoals.AttackHostileMobsGoal(worker, npcClass));
             }
 
-            // SUPPORTER: Heile/Repariere
-            case HEALER -> {
-                worker.goalSelector.add(3, new WorkGoals.HealNearbyGoal(worker));
-            }
-            case BUILDER -> {
-                worker.goalSelector.add(2, new WorkGoals.RepairCoreGoal(worker)); // Core-Repair wichtiger
-                worker.goalSelector.add(3, new WorkGoals.RepairWallGoal(worker)); // Wall Repair P3
-            }
+            // HEILER
+            case HEALER -> worker.goalSelector.add(3, new WorkGoals.HealNearbyGoal(worker));
         }
 
         // ========== PRIORITÄT 6: MANUELLES PATROL-ZIEL (MAP-Tab Klick) ==========
@@ -144,20 +136,14 @@ final class NpcAi {
         // KRITISCH: Stoppe Navigation beim AI-Wechsel
         worker.getNavigation().stop();
 
-        // ========== BLACKSMITH SPEZIAL: TOWER RELOAD AI ==========
-        if (npcClass.reloadsTowersAtNight()) {
-            applyBlacksmithNightAI(worker);
-            return;
-        }
-
-        // ========== SUPPORTER SPEZIAL: HEALER & BUILDER kämpfen nicht ==========
-        // Sie tragen zur Nachtverteidigung bei: Heilen bzw. Reparieren
-        if (npcClass == NPCClass.HEALER) {
+        // ========== HANDWERKER & HEILER kämpfen nicht ==========
+        // Sie tragen zur Nachtverteidigung bei: Heilen, Nachladen bzw. Reparieren
+        if (npcClass.heals()) {
             applyHealerNightAI(worker);
             return;
         }
-        if (npcClass == NPCClass.BUILDER) {
-            applyBuilderNightAI(worker);
+        if (npcClass.getRole() == NPCClass.Role.CRAFTER) {
+            applyCrafterNightAI(worker, npcClass);
             return;
         }
 
@@ -209,52 +195,21 @@ final class NpcAi {
     }
 
     /**
-     * Nacht-AI für BUILDER: Notreparaturen an Core und Wänden statt Kampf
+     * Nacht-AI für Handwerker: Türme nachladen und/oder Kern und Mauern notreparieren statt Kampf
      */
-    private void applyBuilderNightAI(CustomWorkerEntity worker) {
+    private void applyCrafterNightAI(CustomWorkerEntity worker, NPCClass npcClass) {
         worker.goalSelector.add(0, new FleeToSafetyGoal(worker));
-        worker.goalSelector.add(1, new WorkGoals.RepairCoreGoal(worker));
-        worker.goalSelector.add(2, new WorkGoals.RepairWallGoal(worker, true)); // Nacht-Reparatur erlaubt
-        worker.goalSelector.add(3, new PatrolNearCoreGoal(worker));
+        if (npcClass.reloadsTowers()) {
+            worker.goalSelector.add(1, new ReloadTowerGoal(worker));
+        }
+        if (npcClass.repairs()) {
+            worker.goalSelector.add(2, new WorkGoals.RepairCoreGoal(worker));
+            worker.goalSelector.add(3, new WorkGoals.RepairWallGoal(worker, true)); // Nacht-Reparatur erlaubt
+        }
+        worker.goalSelector.add(4, new PatrolNearCoreGoal(worker));
         worker.goalSelector.add(6, new GoToPointGoal(worker));
         worker.goalSelector.add(10, new SupportGoals.PassiveRegenGoal(worker));
         worker.goalSelector.add(11, new AutoOpenIronDoorGoal(worker));
-
-        LOGGER.debug("Nacht-AI angewandt für Builder {}: Flee(P0) + RepairCore(P1) + RepairWall(P2) + Patrol(P3) - KEIN KAMPF!",
-            worker.getCustomName() != null ? worker.getCustomName().getString() : "Unknown");
-    }
-
-    /**
-     * Spezielle Nacht-AI für Blacksmith (Tower-Reloading statt Kampf)
-     *
-     * Der Schmied kämpft NICHT mehr nachts - seine Hauptaufgabe ist das
-     * Nachladen von Türmen die unter 40% Munition haben.
-     */
-    private void applyBlacksmithNightAI(CustomWorkerEntity worker) {
-        // ========== PRIORITÄT 0: FLUCHT ==========
-        // Flucht bei kritischer HP (Sicherheit geht vor!)
-        worker.goalSelector.add(0, new FleeToSafetyGoal(worker));
-
-        // ========== PRIORITÄT 1: TOWER RELOAD (HÖCHSTE ARBEITS-PRIORITÄT) ==========
-        // Schmied lädt Türme nach die unter 40% Munition haben
-        worker.goalSelector.add(1, new ReloadTowerGoal(worker));
-
-        // ========== PRIORITÄT 2: PATROL ==========
-        // Patrouilliere in Core-Nähe wenn keine Türme Nachladen brauchen
-        worker.goalSelector.add(2, new PatrolNearCoreGoal(worker));
-
-        // ========== PRIORITÄT 6: MANUELLES PATROL-ZIEL (MAP-Tab Klick) ==========
-        worker.goalSelector.add(6, new GoToPointGoal(worker));
-
-        // ========== PRIORITÄT 10+: NIEDRIG ==========
-        // Passive Regeneration
-        worker.goalSelector.add(10, new SupportGoals.PassiveRegenGoal(worker));
-
-        // Türen automatisch öffnen/schließen
-        worker.goalSelector.add(11, new AutoOpenIronDoorGoal(worker));
-
-        LOGGER.debug("Nacht-AI angewandt für Schmied {}: FleeToSafety(P0) + ReloadTower(P1) + Patrol(P2) + AutoDoor(P11) - KEIN KAMPF!",
-            worker.getCustomName() != null ? worker.getCustomName().getString() : "Unknown");
     }
 
     /**

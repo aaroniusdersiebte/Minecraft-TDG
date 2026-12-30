@@ -66,6 +66,13 @@ public class CommandHandler {
                 .then(CommandManager.literal("vote")
                     .then(CommandManager.argument("choice", IntegerArgumentType.integer(1, 3))
                         .executes(ctx -> cards(ctx, "vote")))))
+            // MZ9: Zuschauer-Raider
+            .then(CommandManager.literal("raid")
+                .executes(ctx -> raid(ctx, "status"))
+                .then(CommandManager.literal("reset").executes(ctx -> raid(ctx, "reset")))
+                .then(CommandManager.literal("join")
+                    .then(CommandManager.argument("name", StringArgumentType.word())
+                        .executes(ctx -> raid(ctx, "join")))))
             // MG11: Fallenbau
             .then(CommandManager.literal("traps")
                 .executes(ctx -> traps(ctx, "status"))
@@ -497,6 +504,26 @@ public class CommandHandler {
             .append(e.getAsJsonObject().get("title").getAsString())
             .append(" x").append(e.getAsJsonObject().get("count").getAsInt()));
         source.sendFeedback(() -> Text.literal(text.toString()), false);
+        return 1;
+    }
+
+    private static int raid(CommandContext<ServerCommandSource> context, String action) {
+        var manager = com.chaosstream.raid.RaidManager.getInstance();
+        ServerCommandSource source = context.getSource();
+        if (action.equals("reset")) {
+            manager.clearScores();
+        } else if (action.equals("join")) {
+            var result = manager.join(StringArgumentType.getString(context, "name"));
+            source.sendFeedback(() -> Text.literal("§7Raider-Anmeldung: " + result), false);
+        }
+        var json = manager.toJson();
+        source.sendFeedback(() -> Text.literal("§c⚔ Raider: §f" + json.get("waiting").getAsInt() + " wartend, "
+            + json.get("active").getAsInt() + " im Angriff"), false);
+        int rank = 1;
+        for (var score : manager.top(10)) {
+            String line = "§7" + rank++ + ". §f" + score.name + " §c☠" + score.kills + " §8(" + score.raids + " Raids)";
+            source.sendFeedback(() -> Text.literal(line), false);
+        }
         return 1;
     }
 

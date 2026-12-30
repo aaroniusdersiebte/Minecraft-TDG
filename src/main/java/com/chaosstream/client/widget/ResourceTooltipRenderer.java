@@ -35,18 +35,11 @@ public class ResourceTooltipRenderer {
     private static final Map<ResourceType, List<NPCClass>> RESOURCE_PRODUCERS = new EnumMap<>(ResourceType.class);
 
     static {
-        RESOURCE_PRODUCERS.put(ResourceType.STONE, List.of(NPCClass.STONE_MINER));
-        RESOURCE_PRODUCERS.put(ResourceType.IRON, List.of(NPCClass.IRON_MINER));
-        RESOURCE_PRODUCERS.put(ResourceType.GOLD, List.of(NPCClass.GOLD_MINER));
-        RESOURCE_PRODUCERS.put(ResourceType.RAW_FOOD, List.of(NPCClass.FARMER));
-        RESOURCE_PRODUCERS.put(ResourceType.MUSHROOM, List.of(NPCClass.MUSHROOM_COLLECTOR));
-        RESOURCE_PRODUCERS.put(ResourceType.WOOD, List.of(NPCClass.WOOD_COLLECTOR));
-        RESOURCE_PRODUCERS.put(ResourceType.COOKED_FOOD, List.of(NPCClass.COOK));
-        RESOURCE_PRODUCERS.put(ResourceType.CEMENT, List.of(NPCClass.BLASTER));
-        RESOURCE_PRODUCERS.put(ResourceType.AMMO, List.of(NPCClass.BLACKSMITH));
-        RESOURCE_PRODUCERS.put(ResourceType.REPAIR_KIT, List.of(NPCClass.BLASTER));
-        RESOURCE_PRODUCERS.put(ResourceType.ARMOR, List.of(NPCClass.BLACKSMITH));
-        RESOURCE_PRODUCERS.put(ResourceType.DAMAGE_POTION, List.of(NPCClass.ALCHEMIST));
+        List<NPCClass> gatherers = List.of(NPCClass.GATHERER, NPCClass.MINER, NPCClass.FARMER);
+        RESOURCE_PRODUCERS.put(ResourceType.MATERIAL, gatherers);
+        RESOURCE_PRODUCERS.put(ResourceType.METAL, List.of(NPCClass.GATHERER, NPCClass.MINER));
+        RESOURCE_PRODUCERS.put(ResourceType.FOOD, List.of(NPCClass.GATHERER, NPCClass.FARMER));
+        RESOURCE_PRODUCERS.put(ResourceType.AMMO, List.of(NPCClass.CRAFTER, NPCClass.SMITH));
     }
 
     /**
@@ -159,20 +152,11 @@ public class ResourceTooltipRenderer {
      * Gibt Border-Farbe basierend auf ResourceType zurück
      */
     private static int getResourceBorderColor(ResourceType type) {
-        switch (type) {
-            case STONE: return 0xFF808080;
-            case IRON: return 0xFFC0C0C0;
-            case GOLD: return 0xFFFFD700;
-            case RAW_FOOD: return 0xFF32CD32;
-            case MUSHROOM: return 0xFF8B4513;
-            case WOOD: return 0xFFDEB887;
-            case COOKED_FOOD: return 0xFFFF8C00;
-            case CEMENT: return 0xFF696969;
-            case AMMO: return 0xFFFFFF00;
-            case REPAIR_KIT: return 0xFF00CED1;
-            case ARMOR: return 0xFF4169E1;
-            case DAMAGE_POTION: return 0xFFDA70D6;
-            default: return BORDER_COLOR;
-        }
+        return switch (type) {
+            case MATERIAL -> 0xFF808080;
+            case METAL -> 0xFFC0C0C0;
+            case FOOD -> 0xFF32CD32;
+            case AMMO -> 0xFFFFFF00;
+        };
     }
 }

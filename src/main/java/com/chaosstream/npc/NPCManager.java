@@ -116,28 +116,17 @@ public class NPCManager {
 
         // Priorität 3: Klassen-spezifische Aktivitäten
         NPCClass npcClass = worker.getNpcClass();
-        switch (npcClass) {
-            case HEALER:
-                return "Healing";
-            case BUILDER:
-                return "Building";
-            case STONE_MINER, IRON_MINER, GOLD_MINER:
-                return "Mining";
-            case FARMER:
-                return "Farming";
-            case MUSHROOM_COLLECTOR, WOOD_COLLECTOR:
-                return "Collecting";
-            case COOK:
-                return "Cooking";
-            case BLACKSMITH:
-                return "Smithing";
-            case ALCHEMIST:
-                return "Brewing";
-            case BLASTER:
-                return "Crafting";
-            default:
-                return "Working";
-        }
+        return switch (npcClass) {
+            case HEALER, MEDIC -> "Healing";
+            case ALCHEMIST -> "Brewing";
+            case CRAFTER -> "Crafting";
+            case SMITH -> "Smithing";
+            case BUILDER -> "Building";
+            case GATHERER -> "Collecting";
+            case MINER -> "Mining";
+            case FARMER -> "Farming";
+            case FIGHTER, GUARDIAN, BERSERKER -> "Guarding";
+        };
     }
 
     // ==================== FOLLOWER MODE ====================
@@ -360,16 +349,11 @@ public class NPCManager {
      */
     private void playSpawnEffects(ServerWorld world, BlockPos pos, NPCClass npcClass) {
         // Partikel basierend auf Klasse
-        net.minecraft.particle.DefaultParticleType particle = switch (npcClass) {
-            case STONE_MINER, IRON_MINER, GOLD_MINER, BUILDER -> ParticleTypes.END_ROD;
-            case FARMER -> ParticleTypes.HAPPY_VILLAGER;
-            case COOK -> ParticleTypes.FLAME;
-            case BLACKSMITH -> ParticleTypes.SMOKE;
-            case ALCHEMIST -> ParticleTypes.ENCHANT;
+        net.minecraft.particle.DefaultParticleType particle = switch (npcClass.getRole()) {
+            case FIGHTER -> ParticleTypes.FLAME;
+            case GATHERER -> ParticleTypes.HAPPY_VILLAGER;
+            case CRAFTER -> ParticleTypes.END_ROD;
             case HEALER -> ParticleTypes.HEART;
-            case MUSHROOM_COLLECTOR -> ParticleTypes.WITCH;       // NEU: Lila Partikel
-            case WOOD_COLLECTOR -> ParticleTypes.COMPOSTER;       // NEU: Holz-Partikel
-            case BLASTER -> ParticleTypes.EXPLOSION;              // NEU: Explosions-Partikel
         };
 
         world.spawnParticles(particle, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5,
@@ -396,16 +380,46 @@ public class NPCManager {
         for (WorkerNPC worker : workers.values()) {
             worker.setXP(0);
             worker.setLevel(1);
+            // MG10: Spezialisierung gilt nur ab Level 10
+            worker.setNpcClass(worker.getNpcClass().baseClass());
             for (com.chaosstream.npc.stats.NPCStat stat : com.chaosstream.npc.stats.NPCStat.values()) {
                 worker.getStats().setStat(stat, 0);
             }
             com.chaosstream.season.SeasonManager.getInstance().applyStartBonus(worker);
-            CustomWorkerEntity entity = getEntityByWorkerUUID(worker.getUuid());
-            if (entity != null) {
-                StatApplicationManager.getInstance().applyAttributeModifiers(entity, worker.getNpcClass(), worker.getStats());
-            }
+            refreshClass(worker);
         }
         saveNPCs();
+    }
+
+    /**
+     * MG10: Spezialisiert den NPC eines Zuschauers ({@code !spec 1/2}).
+     *
+     * @param choice 1 oder 2 (Reihenfolge von {@link NPCClass#specializations()})
+     * @return null bei Erfolg, sonst "no_npc", "level_too_low" oder "invalid_choice"
+     */
+    public String specialize(String viewerName, int choice) {
+        WorkerNPC worker = getWorkerByViewerName(viewerName);
+        if (worker == null || worker.getState() == WorkerNPC.WorkerState.DEAD) return "no_npc";
+        if (worker.getLevel() < NPCClass.SPEC_LEVEL) return "level_too_low";
+        List<NPCClass> options = worker.getNpcClass().specializations();
+        if (choice < 1 || choice > options.size()) return "invalid_choice";
+        worker.setNpcClass(options.get(choice - 1));
+        refreshClass(worker);
+        saveNPCs();
+        return null;
+    }
+
+    /** Name, Hand-Item, Attribute und KI nach einem Klassenwechsel neu setzen (falls Entity da). */
+    void refreshClass(WorkerNPC worker) {
+        CustomWorkerEntity entity = getEntityByWorkerUUID(worker.getUuid());
+        if (entity == null || !entity.isAlive()) return;
+        NPCClass npcClass = worker.getNpcClass();
+        entity.setCustomName(net.minecraft.text.Text.literal(worker.getColoredName()));
+        entity.equipStack(net.minecraft.entity.EquipmentSlot.MAINHAND,
+            new net.minecraft.item.ItemStack(npcClass.getHandItem()));
+        StatApplicationManager.getInstance().applyAttributeModifiers(entity, npcClass, worker.getStats());
+        com.chaosstream.baseupgrade.BaseUpgradeManager.getInstance().applyGeneralBuffsToEntity(entity);
+        if (!worker.isOnExpedition()) safeResetAI(entity, npcClass);
     }
 
     /**

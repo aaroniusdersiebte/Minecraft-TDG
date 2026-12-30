@@ -6,6 +6,7 @@ import com.chaosstream.config.BalanceConfig;
 import com.chaosstream.economy.ProductionChain;
 import com.chaosstream.economy.ResourceManager;
 import com.chaosstream.economy.ResourceType;
+import com.chaosstream.npc.NPCClass;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -42,18 +43,17 @@ class SimulatorTest {
         real.resetAllResources();
         Map<ResourceType, Integer> stock = new EnumMap<>(ResourceType.class);
         for (ResourceType type : ResourceType.values()) {
-            int amount = type.isRawResource() ? 37 : 0;
+            int amount = type.isRawResource() ? 137 : 0;
             real.addResource(type, amount);
             stock.put(type, amount);
         }
 
-        ProductionChain.processCook(real);
-        ProductionChain.processBlacksmith(real);
-        ProductionChain.processBlaster(real);
-        ProductionChain.processAlchemist(real);
-        EconomySimulator.runChains(CONFIG, stock, new EnumMap<>(ResourceType.class));
+        ProductionChain.processAmmo(real, Map.of(NPCClass.SMITH, 1));
+        EconomySimulator.Setup setup = new EconomySimulator.Setup(Map.of("smith", 1), 0, 0, 0, Map.of(), 0, 0, 1);
+        EconomySimulator.runChains(CONFIG, setup, stock, new EnumMap<>(ResourceType.class));
 
         assertEquals(real.getAllResources(), stock);
+        assertEquals(30, stock.get(ResourceType.AMMO));
         real.resetAllResources();
     }
 
@@ -112,23 +112,22 @@ class SimulatorTest {
     void npcPathFollowsLevelName(@TempDir Path dir) throws IOException {
         Files.writeString(dir.resolve("server.properties"), "level-name=stream\n");
         Files.createDirectories(dir.resolve("stream/chaosstream"));
-        Files.writeString(dir.resolve("stream/chaosstream/npcs.json"), "{\"npcs\":[{\"class\":\"IRON_MINER\"}]}");
+        Files.writeString(dir.resolve("stream/chaosstream/npcs.json"), "{\"npcs\":[{\"class\":\"MINER\",\"class_version\":2}]}");
 
         String report = BalancingSimulator.run(Map.of("dir", dir.toString()));
-        assertTrue(report.contains("{iron_miner=1}"));
+        assertTrue(report.contains("{miner=1}"));
 
         Files.writeString(dir.resolve("server.properties"), "level-name=andere\n");
         assertTrue(BalancingSimulator.run(Map.of("dir", dir.toString())).contains("Standard-Aufstellung"));
     }
 
     @Test
-    void rawStockIsDrainedByChains() {
-        EconomySimulator.Setup setup = new EconomySimulator.Setup(Map.of("iron_miner", 2), 0, 0, 0,
-                Map.of("archer", 1), 0.3, 0, 3);
+    void ammoStopsAtStockLimit() {
+        EconomySimulator.Setup setup = new EconomySimulator.Setup(Map.of("miner", 2), 0, 0, 0,
+                Map.of(), 0, 0, 3);
         EconomySimulator.Result result = EconomySimulator.simulate(CONFIG, setup);
 
-        assertEquals(300, result.gathered().get(ResourceType.IRON));
-        assertTrue(result.peak().get(ResourceType.IRON) < 15);
-        assertTrue(result.firstAffordableCycle().isEmpty());
+        assertEquals(600, result.gathered().get(ResourceType.MATERIAL));
+        assertEquals(150, result.stock().get(ResourceType.AMMO));
     }
 }

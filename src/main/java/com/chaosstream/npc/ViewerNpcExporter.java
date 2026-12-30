@@ -50,11 +50,20 @@ public final class ViewerNpcExporter {
         lastContent = content;
     }
 
+    /** MG10: {@code spec_options} = Namen für !spec 1/2, solange der NPC ab Level 10 noch wählen kann. */
+    public static void addSpecOptions(JsonObject json, WorkerNPC worker) {
+        if (worker == null || worker.getLevel() < NPCClass.SPEC_LEVEL || worker.getNpcClass().isSpecialization()) return;
+        com.google.gson.JsonArray options = new com.google.gson.JsonArray();
+        worker.getNpcClass().specializations().forEach(c -> options.add(c.getDisplayName()));
+        json.add("spec_options", options);
+    }
+
     private static JsonObject toJson(WorkerNPC worker) {
         JsonObject json = new JsonObject();
         json.addProperty("viewer_name", worker.getViewerName());
         json.addProperty("class", worker.getNpcClass().getDisplayName());
         json.addProperty("level", worker.getLevel());
+        addSpecOptions(json, worker);
         json.addProperty("xp", worker.getXP());
         json.addProperty("xp_next", worker.getXPForNextLevel());
         json.addProperty("kills", worker.getKills());

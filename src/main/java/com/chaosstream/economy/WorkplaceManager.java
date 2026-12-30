@@ -31,17 +31,17 @@ public class WorkplaceManager {
     }
 
     public void setWorkplace(NPCClass npcClass, BlockPos pos) {
-        workplaces.put(npcClass, pos);
+        workplaces.put(npcClass.baseClass(), pos);
         saveWorkplaces();
         LOGGER.info("Arbeitsplatz gesetzt: {} bei {}", npcClass.getDisplayName(), pos);
     }
 
     public BlockPos getWorkplace(NPCClass npcClass) {
-        return workplaces.get(npcClass);
+        return workplaces.get(npcClass.baseClass());
     }
 
     public boolean hasWorkplace(NPCClass npcClass) {
-        return workplaces.containsKey(npcClass);
+        return workplaces.containsKey(npcClass.baseClass());
     }
 
     public void saveWorkplaces() {
@@ -78,16 +78,20 @@ public class WorkplaceManager {
             JsonObject root = GSON.fromJson(reader, JsonObject.class);
             JsonObject workplacesObj = root.getAsJsonObject("workplaces");
 
-            for (NPCClass npcClass : NPCClass.values()) {
-                String key = npcClass.name().toLowerCase();
-                if (workplacesObj.has(key)) {
+            // Neue Schlüssel (Rollen) haben Vorrang; sonst gilt der erste passende alte Arbeitsplatz
+            List<String> keys = new ArrayList<>();
+            for (NPCClass role : NPCClass.baseClasses()) keys.add(role.toCommandString());
+            keys.addAll(List.of("stone_miner", "iron_miner", "gold_miner", "wood_collector", "farmer",
+                "mushroom_collector", "cook", "blacksmith", "builder", "blaster", "alchemist"));
+            for (String key : keys) {
+                NPCClass role = NPCClass.parseRole(key);
+                if (role != null && workplacesObj.has(key)) {
                     JsonObject posJson = workplacesObj.getAsJsonObject(key);
-                    BlockPos pos = new BlockPos(
+                    workplaces.putIfAbsent(role, new BlockPos(
                         posJson.get("x").getAsInt(),
                         posJson.get("y").getAsInt(),
                         posJson.get("z").getAsInt()
-                    );
-                    workplaces.put(npcClass, pos);
+                    ));
                 }
             }
 

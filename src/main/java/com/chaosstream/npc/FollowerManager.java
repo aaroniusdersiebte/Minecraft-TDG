@@ -473,12 +473,9 @@ public class FollowerManager {
      */
     private ResourceType getRandomResourceForClass(NPCClass npcClass) {
         return switch (npcClass) {
-            case STONE_MINER -> random.nextBoolean() ? ResourceType.STONE : ResourceType.IRON;
-            case IRON_MINER -> random.nextBoolean() ? ResourceType.IRON : ResourceType.GOLD;
-            case GOLD_MINER -> random.nextBoolean() ? ResourceType.GOLD : ResourceType.STONE;
-            case FARMER -> ResourceType.RAW_FOOD;
-            // Verarbeiter/Supporter: Random Rohstoff
-            default -> ResourceType.values()[random.nextInt(4)];  // STONE, IRON, GOLD, RAW_FOOD
+            case MINER -> random.nextBoolean() ? ResourceType.MATERIAL : ResourceType.METAL;
+            case FARMER -> ResourceType.FOOD;
+            default -> ResourceType.values()[random.nextInt(3)];  // MATERIAL, METAL, FOOD
         };
     }
 

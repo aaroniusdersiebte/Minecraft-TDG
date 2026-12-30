@@ -113,8 +113,8 @@ public class ResourceFlowOverlay {
         long elapsed = now - openTime;
         float decryptProgress = Math.min(1.0f, (float) elapsed / DECRYPT_DURATION_MS);
 
-        // Panel-Größe (6 Boxen + Revival-Box wenn NPCs in Queue)
-        int numBoxes = 6;
+        // Panel-Größe (4 Boxen + Revival-Box wenn NPCs in Queue)
+        int numBoxes = 4;
         boolean showRevival = data != null && data.revivalQueueSize > 0;
         int panelHeight = HEADER_HEIGHT + (numBoxes * (BOX_HEIGHT + BOX_SPACING)) + FOOTER_HEIGHT + PADDING;
         if (showRevival) {
@@ -154,46 +154,29 @@ public class ResourceFlowOverlay {
         if (data == null) {
             context.drawText(textRenderer, decrypt("Lade Daten...", decryptProgress, 200), panelX + PADDING, contentY + 20, TEXT_DIM, false);
         } else {
-            // Box 1: STEIN → ZEMENT → MAUER (Bastler: 5 Stein → 2 Zement)
+            // MG10: 4 Ressourcen
             contentY = renderFlowBox(context, textRenderer, panelX, contentY, decryptProgress, 100,
-                "STEIN", "ZEMENT", "MAUER",
-                ResourceType.STONE, ResourceType.CEMENT,
-                String.format("Mauer %d%%", data.wallHealthPercent),
-                data.wallHealthPercent < 100);
-
-            // Box 2: HOLZ → MUNITION → TÜRME (Schmied: 5 Holz → 5 Ammo)
-            contentY = renderFlowBox(context, textRenderer, panelX, contentY, decryptProgress, 200,
-                "HOLZ", "MUNITION", "TUERME",
-                ResourceType.WOOD, ResourceType.AMMO,
+                "MATERIAL", "MUNITION", "TUERME",
+                ResourceType.MATERIAL, ResourceType.AMMO,
                 String.format("%d Tuerme", data.towerCount),
                 data.towerCount > 0);
 
-            // Box 3: EISEN → RUESTUNG → NPCs (Schmied: 5 Eisen → 1 Rüstung, +20 HP)
-            contentY = renderFlowBox(context, textRenderer, panelX, contentY, decryptProgress, 300,
-                "EISEN", "RUESTUNG", "NPCs",
-                ResourceType.IRON, ResourceType.ARMOR,
-                "+20 HP/Nacht",
-                true);
-
-            // Box 4: NAHRUNG → ESSEN → NPCs (Koch: 2 Raw Food → 1 Cooked Food)
-            contentY = renderFlowBox(context, textRenderer, panelX, contentY, decryptProgress, 400,
-                "NAHRUNG", "ESSEN", "NPCs",
-                ResourceType.RAW_FOOD, ResourceType.COOKED_FOOD,
-                String.format("%d/Nacht", data.totalNPCs),
-                true);
-
-            // Box 5: GOLD → REPAIR_KIT → MAUER (Bastler: 2 Gold → 1 Repair Kit)
-            contentY = renderFlowBox(context, textRenderer, panelX, contentY, decryptProgress, 500,
-                "GOLD", "REPAIR_KIT", "MAUER",
-                ResourceType.GOLD, ResourceType.REPAIR_KIT,
-                "Reparatur",
+            contentY = renderFlowBox(context, textRenderer, panelX, contentY, decryptProgress, 200,
+                "MATERIAL", null, null,
+                ResourceType.MATERIAL, null,
+                String.format("-> Mauer %d%%", data.wallHealthPercent),
                 data.wallHealthPercent < 100);
 
-            // Box 6: PILZE → SCHADENS-TRANK → +25% DMG (Alchemist: 5 Pilze → 1 Trank)
-            contentY = renderFlowBox(context, textRenderer, panelX, contentY, decryptProgress, 600,
-                "PILZE", "SCHADENS-TRANK", "+25% DMG",
-                ResourceType.MUSHROOM, ResourceType.DAMAGE_POTION,
-                "Alle NPCs",
+            contentY = renderFlowBox(context, textRenderer, panelX, contentY, decryptProgress, 300,
+                "METALL", null, null,
+                ResourceType.METAL, null,
+                "-> Ruestung / Upgrades",
+                true);
+
+            contentY = renderFlowBox(context, textRenderer, panelX, contentY, decryptProgress, 400,
+                "NAHRUNG", null, null,
+                ResourceType.FOOD, null,
+                String.format("-> Buffs (%d NPCs)", data.totalNPCs),
                 true);
 
             // Revival-Box (wenn NPCs in der Warteschlange)

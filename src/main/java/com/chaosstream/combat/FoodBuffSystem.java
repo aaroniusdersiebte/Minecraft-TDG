@@ -1,5 +1,6 @@
 package com.chaosstream.combat;
 
+import com.chaosstream.config.BalanceConfig;
 import com.chaosstream.economy.ResourceManager;
 import com.chaosstream.economy.ResourceType;
 import com.chaosstream.economy.ResourceFlowTracker;
@@ -29,9 +30,12 @@ public class FoodBuffSystem {
      */
     public static void activateNightBuffs(MinecraftServer server) {
         ResourceManager rm = ResourceManager.getInstance();
-        int availableFood = rm.getResourceCount(ResourceType.COOKED_FOOD);
+        // Reserve für Wiederbelebungen bleibt unangetastet
+        int cost = BalanceConfig.get().getInt("costs.food_buff");
+        int availableFood = Math.max(0, rm.getResourceCount(ResourceType.FOOD)
+            - BalanceConfig.get().getInt("costs.buff_food_reserve"));
 
-        if (availableFood <= 0) {
+        if (availableFood < Math.max(1, cost)) {
             LOGGER.info("Kein Essen verfügbar - keine Food-Buffs");
             return;
         }
@@ -42,7 +46,7 @@ public class FoodBuffSystem {
 
         for (WorkerNPC worker : npcManager.getAllWorkers()) {
             if (worker.getState() != WorkerNPC.WorkerState.ACTIVE) continue;
-            if (availableFood <= 0) break;
+            if (availableFood < cost) break;
 
             // Überspringe NPCs die bereits einen Buff haben
             if (worker.hasFoodBuff()) continue;
@@ -66,14 +70,14 @@ public class FoodBuffSystem {
                 );
             }
 
-            availableFood--;
+            availableFood -= cost;
             buffedCount++;
         }
 
         // Verbrauche Essen
         if (buffedCount > 0) {
-            rm.consumeResource(ResourceType.COOKED_FOOD, buffedCount);
-            ResourceFlowTracker.getInstance().recordConsumption(ResourceType.COOKED_FOOD, buffedCount, "FOOD_BUFF");
+            rm.consumeResource(ResourceType.FOOD, buffedCount * cost);
+            ResourceFlowTracker.getInstance().recordConsumption(ResourceType.FOOD, buffedCount * cost, "FOOD_BUFF");
         }
 
         LOGGER.info("Food-Buffs aktiviert: {} NPCs (Combat-Delay 6s → 2s)", buffedCount);

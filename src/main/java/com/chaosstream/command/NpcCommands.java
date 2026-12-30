@@ -17,6 +17,7 @@ final class NpcCommands {
         registry.register("spawn_worker", NpcCommands::spawnWorker);
         registry.register("change_class", NpcCommands::changeClass);
         registry.register("levelup_choice", NpcCommands::levelUpChoice);
+        registry.register("specialize", NpcCommands::specialize);
         registry.register("award_xp", NpcCommands::awardXp);
 
         registry.register("expedition_volunteer", call -> {
@@ -36,7 +37,7 @@ final class NpcCommands {
         // Visualizer schreibt "npc_class", Fallback auf "class" für Kompatibilität
         String npcClass = data.has("npc_class") && !data.get("npc_class").isJsonNull()
                 ? data.get("npc_class").getAsString()
-                : call.str("class", "stone_miner");
+                : call.str("class", "gatherer");
         String player = call.str("player", null);
         ChaosMod.getSpawnHandler().queueWorkerSpawn(name, npcClass, player, call.commandId());
         ChaosMod.LOGGER.debug("Queued worker spawn: {} (Class: {}) for player: {}", name, npcClass, player);
@@ -60,7 +61,7 @@ final class NpcCommands {
         }
 
         // Parse neue Klasse (Validierung)
-        NPCClass targetClass = NPCClass.fromString(newClass);
+        NPCClass targetClass = NPCClass.parseRole(newClass);
         if (targetClass == null) {
             ChaosMod.LOGGER.warn("Ungültige NPC-Klasse: {}", newClass);
             call.results().fail(call.commandId(), "change_class", viewer, "invalid_class", "Ungueltige Klasse: " + newClass);
@@ -70,8 +71,10 @@ final class NpcCommands {
         if (NPCManager.getInstance().changeNPCClass(viewer, newClass)) {
             classChanges.applyClassChange(viewer);
             ChaosMod.LOGGER.debug("Viewer {} hat Klasse gewechselt zu: {}", viewer, newClass);
+            WorkerNPC changed = NPCManager.getInstance().getWorkerByViewerName(viewer);
+            NPCClass now = changed != null ? changed.getNpcClass() : targetClass;
             call.results().success(call.commandId(), "change_class", viewer,
-                "Dein NPC ist jetzt " + targetClass.getDisplayName() + ".");
+                "Dein NPC ist jetzt " + now.getDisplayName() + ".");
         } else {
             ChaosMod.LOGGER.warn("Klassen-Wechsel fehlgeschlagen für Viewer: {}", viewer);
             call.results().fail(call.commandId(), "change_class", viewer, "no_npc",
@@ -96,6 +99,37 @@ final class NpcCommands {
             ChaosMod.LOGGER.warn("Level-Up Choice fehlgeschlagen für {} ({})", viewer, choice.reason());
             call.results().fail(call.commandId(), "levelup_choice", viewer, choice.reason(), choice.message());
         }
+    }
+
+    /** MG10: {@code !spec 1/2} ab Level 10, mit demselben Cooldown wie der Klassenwechsel. */
+    private static void specialize(CommandCall call) {
+        String viewer = call.str("viewer_name", null);
+        int choice = call.integer("choice", -1);
+        if (viewer == null) {
+            ChaosMod.LOGGER.warn("specialize command missing viewer_name");
+            return;
+        }
+        ClassChangeManager classChanges = ClassChangeManager.getInstance();
+        WorkerNPC worker = NPCManager.getInstance().getWorkerByViewerName(viewer);
+        // Erstwahl ist frei, nur das Umentscheiden wartet den Cooldown ab
+        if (worker != null && worker.getNpcClass().isSpecialization() && !classChanges.canChangeClass(viewer)) {
+            call.results().fail(call.commandId(), "specialize", viewer, "cooldown",
+                "Spezialisierung noch im Cooldown - bitte spaeter erneut.");
+            return;
+        }
+        String error = NPCManager.getInstance().specialize(viewer, choice);
+        if (error == null) {
+            classChanges.applyClassChange(viewer);
+            call.results().success(call.commandId(), "specialize", viewer, "Dein NPC ist jetzt "
+                + NPCManager.getInstance().getWorkerByViewerName(viewer).getNpcClass().getDisplayName() + ".");
+            return;
+        }
+        String message = switch (error) {
+            case "level_too_low" -> "Spezialisieren geht erst ab Level " + NPCClass.SPEC_LEVEL + ".";
+            case "invalid_choice" -> "Bitte !spec 1 oder !spec 2.";
+            default -> "Kein lebender NPC gefunden.";
+        };
+        call.results().fail(call.commandId(), "specialize", viewer, error, message);
     }
 
     private static void awardXp(CommandCall call) {

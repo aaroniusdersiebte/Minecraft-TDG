@@ -155,11 +155,12 @@ final class EconomySync {
             // NPC-Statistiken
             Map<com.chaosstream.npc.NPCClass, Integer> workerCounts = npcManager.getWorkerCountByClass();
             int totalNPCs = npcManager.getAllWorkers().size();
-            int healerCount = workerCounts.getOrDefault(com.chaosstream.npc.NPCClass.HEALER, 0);
-            // Kämpfer = Alle Klassen außer HEALER, BUILDER, ALCHEMIST
-            int fighterCount = totalNPCs - healerCount
-                - workerCounts.getOrDefault(com.chaosstream.npc.NPCClass.BUILDER, 0)
-                - workerCounts.getOrDefault(com.chaosstream.npc.NPCClass.ALCHEMIST, 0);
+            int healerCount = 0;
+            int fighterCount = 0;
+            for (Map.Entry<com.chaosstream.npc.NPCClass, Integer> entry : workerCounts.entrySet()) {
+                if (entry.getKey().heals()) healerCount += entry.getValue();
+                if (entry.getKey().fightsAtNight()) fighterCount += entry.getValue();
+            }
 
             // Struktur-Status
             int coreHP = villageManager.getCoreHP();

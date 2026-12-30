@@ -71,21 +71,8 @@ public class NPCDetailData {
      * Gibt den deutschen Anzeigenamen der Klasse zurück
      */
     public String getClassDisplayName() {
-        return switch (npcClassName) {
-            case "STONE_MINER" -> "Stein-Sammler";
-            case "IRON_MINER" -> "Eisen-Sammler";
-            case "GOLD_MINER" -> "Gold-Sammler";
-            case "FARMER" -> "Bauer";
-            case "MUSHROOM_COLLECTOR" -> "Pilz-Sammler";
-            case "WOOD_COLLECTOR" -> "Holz-Sammler";
-            case "COOK" -> "Koch";
-            case "BLACKSMITH" -> "Schmied";
-            case "ALCHEMIST" -> "Alchemist";
-            case "BLASTER" -> "Bastler";
-            case "HEALER" -> "Heiler";
-            case "BUILDER" -> "Baumeister";
-            default -> npcClassName;
-        };
+        com.chaosstream.npc.NPCClass npcClass = com.chaosstream.npc.NPCClass.parse(npcClassName);
+        return npcClass != null ? npcClass.getDisplayName() : npcClassName;
     }
 
     /**

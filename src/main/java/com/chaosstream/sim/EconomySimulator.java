@@ -1,7 +1,9 @@
 package com.chaosstream.sim;
 
 import com.chaosstream.config.BalanceConfig;
+import com.chaosstream.economy.ProductionChain;
 import com.chaosstream.economy.ResourceType;
+import com.chaosstream.npc.NPCClass;
 
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -11,9 +13,8 @@ import java.util.Map;
 
 /**
  * MP10: Testlauf der Wirtschaft ohne Spiel. Takt und Reihenfolge wie ResourceManager.tick
- * (alle 2 Min erst Produktionsketten, dann Sammeln), Mengen aus {@link BalanceConfig}.
- * Die Ketten laufen wie im Spiel auch ohne Verarbeiter-NPC.
- * Ändert sich ResourceManager/ProductionChain, hier nachziehen (SimulatorTest vergleicht die Ketten).
+ * (alle 2 Min erst die Munitions-Kette, dann Sammeln), Mengen aus {@link BalanceConfig}.
+ * Ändert sich ResourceManager/ProductionChain, hier nachziehen (SimulatorTest vergleicht die Kette).
  */
 public final class EconomySimulator {
     /** Ein Minecraft-Tag (24000 Ticks) = 10 Produktions-Takte zu 2 Minuten. */
@@ -21,20 +22,16 @@ public final class EconomySimulator {
     /** Takt, in dem die Nacht beginnt (Tick 12000-13000). */
     private static final int NIGHT_CYCLE = 5;
     private static final int NIGHT_TICKS = 10_000;
-    private static final List<String> GATHERERS = List.of(
-            "stone_miner", "iron_miner", "gold_miner", "farmer", "mushroom_collector", "wood_collector");
-    private static final ResourceType[] GATHERED = {
-            ResourceType.STONE, ResourceType.IRON, ResourceType.GOLD,
-            ResourceType.RAW_FOOD, ResourceType.MUSHROOM, ResourceType.WOOD};
+    private static final List<String> GATHERERS = List.of("gatherer", "miner", "farmer");
 
     /**
-     * @param workers      Klasse (z. B. "iron_miner") → Anzahl
+     * @param workers      Klasse (z. B. "miner") → Anzahl
      * @param speedStat    WORK_SPEED-Punkte je Sammler
      * @param expertise    EXPERTISE-Punkte je Sammler (Doppel-Drop-Chance)
      * @param yieldPercent Base-Upgrade "Ressourcen-Ertrag"
      * @param towers       Turm-Typ (z. B. "archer") → Anzahl
      * @param towerDuty    Anteil der Nacht, den ein Turm feuert (0-1)
-     * @param deaths       NPC-Tode je Nacht (Wiederbelebung kostet Essen)
+     * @param deaths       NPC-Tode je Nacht (Wiederbelebung kostet Nahrung)
      */
     public record Setup(Map<String, Integer> workers, int speedStat, int expertise, int yieldPercent,
                         Map<String, Integer> towers, double towerDuty, int deaths, int days) {}
@@ -57,11 +54,14 @@ public final class EconomySimulator {
         Map<String, Integer> affordable = new LinkedHashMap<>();
 
         for (int cycle = 1; cycle <= setup.days() * CYCLES_PER_DAY; cycle++) {
-            runChains(config, stock, produced);
-            for (int i = 0; i < GATHERED.length; i++) {
-                int amount = gatherPerCycle(config, setup, GATHERERS.get(i));
-                stock.merge(GATHERED[i], amount, Integer::sum);
-                gathered.merge(GATHERED[i], amount, Integer::sum);
+            runChains(config, setup, stock, produced);
+            for (String gatherer : GATHERERS) {
+                for (ResourceType type : ResourceType.values()) {
+                    if (!type.isRawResource()) continue;
+                    int amount = gatherPerCycle(config, setup, gatherer, type);
+                    stock.merge(type, amount, Integer::sum);
+                    gathered.merge(type, amount, Integer::sum);
+                }
             }
             stock.forEach((type, amount) -> peak.merge(type, amount, Math::max));
             checkUpgrades(config, setup, stock, cycle, affordable);
@@ -79,47 +79,41 @@ public final class EconomySimulator {
     }
 
     /** Ertrag aller Sammler einer Klasse je Takt (Doppel-Drop als Erwartungswert). */
-    private static int gatherPerCycle(BalanceConfig config, Setup setup, String gatherer) {
+    private static int gatherPerCycle(BalanceConfig config, Setup setup, String gatherer, ResourceType type) {
         int count = setup.workers().getOrDefault(gatherer, 0);
-        int base = config.getInt("classes." + gatherer + ".daily_output");
+        int base = config.getInt("classes." + gatherer + ".output." + type.name().toLowerCase(Locale.ROOT));
         int perWorker = (int) Math.ceil(base * (1.0 + setup.speedStat() * 0.01));
         double doubleChance = Math.min(setup.expertise() * 0.01, 0.50);
         int total = (int) Math.round(count * perWorker * (1 + doubleChance));
         return (int) (total * (1.0 + setup.yieldPercent() / 100.0));
     }
 
-    /** Reihenfolge wie ResourceManager.processProductionChains. */
-    static void runChains(BalanceConfig config, Map<ResourceType, Integer> stock,
+    /** Wie ProductionChain.processAmmo. */
+    static void runChains(BalanceConfig config, Setup setup, Map<ResourceType, Integer> stock,
                           Map<ResourceType, Integer> produced) {
-        convert(config, stock, produced, "cooked_food", ResourceType.RAW_FOOD, ResourceType.COOKED_FOOD,
-                config.getInt("recipes.cooked_food.max_batches"));
-        convert(config, stock, produced, "armor", ResourceType.IRON, ResourceType.ARMOR, Integer.MAX_VALUE);
-        convert(config, stock, produced, "ammo", ResourceType.WOOD, ResourceType.AMMO, Integer.MAX_VALUE);
-        convert(config, stock, produced, "cement", ResourceType.STONE, ResourceType.CEMENT, Integer.MAX_VALUE);
-        convert(config, stock, produced, "repair_kit", ResourceType.GOLD, ResourceType.REPAIR_KIT, Integer.MAX_VALUE);
-        convert(config, stock, produced, "damage_potion", ResourceType.MUSHROOM, ResourceType.DAMAGE_POTION,
-                Integer.MAX_VALUE);
-    }
-
-    private static void convert(BalanceConfig config, Map<ResourceType, Integer> stock,
-                                Map<ResourceType, Integer> produced, String recipe,
-                                ResourceType from, ResourceType to, int maxBatches) {
-        int input = config.getInt("recipes." + recipe + ".input");
-        int output = config.getInt("recipes." + recipe + ".output");
-        int batches = Math.min(stock.get(from) / input, maxBatches);
+        Map<NPCClass, Integer> workers = new EnumMap<>(NPCClass.class);
+        setup.workers().forEach((name, count) -> {
+            NPCClass npcClass = NPCClass.parse(name);
+            if (npcClass != null) workers.merge(npcClass, count, Integer::sum);
+        });
+        int batches = ProductionChain.ammoBatches(config, stock.get(ResourceType.MATERIAL),
+                stock.get(ResourceType.AMMO), ProductionChain.ammoWorkPower(workers));
         if (batches <= 0) return;
-        stock.merge(from, -batches * input, Integer::sum);
-        stock.merge(to, batches * output, Integer::sum);
-        produced.merge(to, batches * output, Integer::sum);
+        stock.merge(ResourceType.MATERIAL, -batches * config.getInt("recipes.ammo.input"), Integer::sum);
+        int output = batches * config.getInt("recipes.ammo.output");
+        stock.merge(ResourceType.AMMO, output, Integer::sum);
+        produced.merge(ResourceType.AMMO, output, Integer::sum);
     }
 
     /** Verbrauch einer Nacht: Buffs (1 je NPC), Wiederbelebungen, Turm-Munition. */
     static Map<ResourceType, Integer> nightDemand(BalanceConfig config, Setup setup) {
         int npcs = setup.workers().values().stream().mapToInt(Integer::intValue).sum();
         Map<ResourceType, Integer> demand = new EnumMap<>(ResourceType.class);
-        demand.put(ResourceType.COOKED_FOOD, npcs + setup.deaths() * config.getInt("costs.revival_food"));
-        demand.put(ResourceType.ARMOR, npcs);
-        demand.put(ResourceType.DAMAGE_POTION, npcs);
+        // Essens-Buff + Wiederbelebungen; Schadens-Buff nur mit Alchemist
+        int food = npcs * config.getInt("costs.food_buff") + setup.deaths() * config.getInt("costs.revival_food");
+        if (setup.workers().getOrDefault("alchemist", 0) > 0) food += npcs * config.getInt("costs.damage_buff");
+        demand.put(ResourceType.FOOD, food);
+        demand.put(ResourceType.METAL, npcs * config.getInt("costs.armor_buff"));
         double ammo = 0;
         for (Map.Entry<String, Integer> tower : setup.towers().entrySet()) {
             String path = "towers." + tower.getKey() + ".";
@@ -173,7 +167,7 @@ public final class EconomySimulator {
                 }
             }
         }
-        out.append("\nNicht simuliert: Verbrauch von Repair Kits (Reparaturen) und Zement; Zuflüsse aus Comeback-Bonus, ")
+        out.append("\nNicht simuliert: Material für Mauer-Reparaturen, die Nahrungs-Reserve der Buffs; Zuflüsse aus Comeback-Bonus, ")
                 .append("Followern, Expeditionen und Events. Doppel-Drops nur als Mittelwert; der Nachtbedarf ")
                 .append("wird auf einmal abgezogen (Turm-Magazine nicht berücksichtigt).\n");
         return out.toString();

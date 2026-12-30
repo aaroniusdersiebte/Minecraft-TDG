@@ -159,11 +159,7 @@ public class CombatGoals {
         // Sammler: Moderate Damage (Werkzeuge)
         // Verarbeiter: Geringe Damage (keine Kampf-Erfahrung)
         // Supporter: Sehr geringe Damage (Support-Fokus)
-        return switch (npcClass) {
-            case STONE_MINER, IRON_MINER, GOLD_MINER, FARMER, MUSHROOM_COLLECTOR, WOOD_COLLECTOR -> 4.0f; // Moderate
-            case COOK, BLACKSMITH, BLASTER, ALCHEMIST -> 3.0f; // Gering
-            case HEALER, BUILDER -> 2.0f; // Sehr gering
-        };
+        return npcClass.getMeleeDamage();
     }
 
     /**

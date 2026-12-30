@@ -35,41 +35,29 @@ public final class ResourcesTab extends TerminalTab {
             return;
         }
 
-        // 6 Resource-Flow-Boxen
+        // MG10: 4 Ressourcen
         contentY = renderFlowBox(context, panelLeft, contentY, decryptProgress, 100,
-            "STEIN", "ZEMENT", "MAUER",
-            ResourceType.STONE, ResourceType.CEMENT,
-            String.format("Mauer %d%%", data.resourceFlowData.wallHealthPercent),
-            data.resourceFlowData.wallHealthPercent < 100, mouseX, mouseY);
-
-        contentY = renderFlowBox(context, panelLeft, contentY, decryptProgress, 150,
-            "HOLZ", "MUNITION", "TUERME",
-            ResourceType.WOOD, ResourceType.AMMO,
+            "MATERIAL", "MUNITION", "TUERME",
+            ResourceType.MATERIAL, ResourceType.AMMO,
             String.format("%d Tuerme", data.resourceFlowData.towerCount),
             data.resourceFlowData.towerCount > 0, mouseX, mouseY);
 
-        contentY = renderFlowBox(context, panelLeft, contentY, decryptProgress, 200,
-            "EISEN", "RUESTUNG", "NPCs",
-            ResourceType.IRON, ResourceType.ARMOR,
-            "+20 HP/Nacht",
-            true, mouseX, mouseY);
-
-        contentY = renderFlowBox(context, panelLeft, contentY, decryptProgress, 250,
-            "NAHRUNG", "ESSEN", "NPCs",
-            ResourceType.RAW_FOOD, ResourceType.COOKED_FOOD,
-            String.format("%d/Nacht", data.resourceFlowData.totalNPCs),
-            true, mouseX, mouseY);
-
-        contentY = renderFlowBox(context, panelLeft, contentY, decryptProgress, 300,
-            "GOLD", "REPAIR_KIT", "MAUER",
-            ResourceType.GOLD, ResourceType.REPAIR_KIT,
-            "Reparatur",
+        contentY = renderFlowBox(context, panelLeft, contentY, decryptProgress, 150,
+            "MATERIAL", null, null,
+            ResourceType.MATERIAL, null,
+            String.format("-> Mauer %d%%", data.resourceFlowData.wallHealthPercent),
             data.resourceFlowData.wallHealthPercent < 100, mouseX, mouseY);
 
-        renderFlowBox(context, panelLeft, contentY, decryptProgress, 350,
-            "PILZE", "SCHADENS-TRANK", "+25% DMG",
-            ResourceType.MUSHROOM, ResourceType.DAMAGE_POTION,
-            "Alle NPCs",
+        contentY = renderFlowBox(context, panelLeft, contentY, decryptProgress, 200,
+            "METALL", null, null,
+            ResourceType.METAL, null,
+            "-> Ruestung / Upgrades",
+            true, mouseX, mouseY);
+
+        renderFlowBox(context, panelLeft, contentY, decryptProgress, 250,
+            "NAHRUNG", null, null,
+            ResourceType.FOOD, null,
+            String.format("-> Buffs (%d NPCs)", data.resourceFlowData.totalNPCs),
             true, mouseX, mouseY);
     }
 
@@ -95,17 +83,28 @@ public final class ResourcesTab extends TerminalTab {
         drawBoxBorder(context, boxX, y, boxWidth, BOX_HEIGHT);
 
         // Titel: ROHSTOFF -> PRODUKT -> VERBRAUCHER
-        String title = rawName + " -> " + productName + " -> " + consumerName;
+        String title = productName == null
+            ? rawName + " " + consumerInfo
+            : rawName + " -> " + productName + " -> " + consumerName;
         context.drawText(textRenderer, decrypt(title, decryptProgress, delayMs), boxX + 6, y + 4, LABEL_COLOR, false);
 
         // Daten-Zeile
         if (data.resourceFlowData != null) {
             ResourceFlowDataPacket.ResourceFlowData rawData = data.resourceFlowData.resources.get(rawType);
-            ResourceFlowDataPacket.ResourceFlowData productData = data.resourceFlowData.resources.get(productType);
+            ResourceFlowDataPacket.ResourceFlowData productData =
+                productType != null ? data.resourceFlowData.resources.get(productType) : null;
 
             int dataY = y + 16;
 
-            if (rawData != null && productData != null) {
+            if (rawData != null && productType == null) {
+                context.drawText(textRenderer, decrypt(rawName + ": " + rawData.currentStock, decryptProgress, delayMs + 50), boxX + 6, dataY, TEXT_CYAN, false);
+                context.drawText(textRenderer, decrypt(formatRate(rawData.productionRate), decryptProgress, delayMs + 100), boxX + 135, dataY, POSITIVE_COLOR, false);
+                double net = rawData.productionRate - rawData.consumptionRate;
+                String netStr = formatNetRate(net);
+                int netColor = net > 0.1 ? POSITIVE_COLOR : (net < -0.1 ? NEGATIVE_COLOR : TEXT_DIM);
+                context.drawText(textRenderer, decrypt(netStr, decryptProgress, delayMs + 150),
+                    boxX + boxWidth - textRenderer.getWidth(netStr) - 6, dataY, netColor, false);
+            } else if (rawData != null && productData != null) {
                 // Rohstoff
                 String rawStock = String.format("%s: %d", rawName.substring(0, Math.min(5, rawName.length())), rawData.currentStock);
                 String rawRate = formatRate(rawData.productionRate);

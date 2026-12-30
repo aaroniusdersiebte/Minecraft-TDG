@@ -4,6 +4,7 @@ import com.chaosstream.ChaosMod;
 import com.chaosstream.ChaosSettingsManager;
 import com.chaosstream.TickRateManager;
 import com.chaosstream.viewer.CommandResultManager;
+import com.chaosstream.viewer.StreamEventRewards;
 import com.google.gson.JsonObject;
 import net.minecraft.entity.boss.BossBar;
 import net.minecraft.entity.boss.ServerBossBar;
@@ -28,15 +29,18 @@ public final class PauseController {
 
     /** Commands, die auch in der Pause sofort laufen (harmlos bzw. mit eigenem Timeout). */
     private static final Set<String> PASS_THROUGH = Set.of(
-        "levelup_choice", "change_class", "get_chaos", "reset_chaos", "award_xp", "trigger_chaos_check",
+        "levelup_choice", "change_class", "specialize", "get_chaos", "reset_chaos", "award_xp", "trigger_chaos_check",
+        "raid_join", // MZ9: nur Anmeldung, gespawnt wird erst in laufenden Wellen
         "card_vote", // MG9: Countdown steht in der Pause, Stimmen zählen trotzdem
-        "stream_event" // wird in der Pause ohnehin verworfen (Auto-Drop)
+        "trap_vote", // MG11: Baumeister bauen in der Pause nicht, die Wahl darf weiterlaufen
+        "stream_event" // Glücksrad-Drop verfällt in der Pause; Sub/Gift/Raid werden trotzdem gepuffert
     );
 
     /** Commands, die ihr Ergebnis selbst an den CommandResultManager melden. */
     private static final Set<String> SELF_REPORTING = Set.of(
-        "spawn_worker", "change_class", "levelup_choice", "viewer_revive", "viewer_surprise",
-        "viewer_support", "viewer_push", "expedition_volunteer"
+        "spawn_worker", "change_class", "specialize", "levelup_choice", "viewer_revive", "viewer_surprise",
+        "viewer_support", "viewer_push", "expedition_volunteer",
+        "raid_join"
     );
 
     private record Buffered(String command, JsonObject data) {
@@ -69,7 +73,9 @@ public final class PauseController {
      * @return true = gepuffert (nicht ausführen)
      */
     static boolean bufferIfPaused(String command, JsonObject data) {
-        if (!isPaused() || PASS_THROUGH.contains(command)) return false;
+        if (!isPaused()) return false;
+        boolean reward = "stream_event".equals(command) && StreamEventRewards.isTyped(data); // MZ7
+        if (PASS_THROUGH.contains(command) && !reward) return false;
         String commandId = StreamSafety.str(data, "command_id");
         String viewer = StreamSafety.viewerOf(data);
         if (BUFFER.size() >= StreamSafetyConfig.get().maxBufferedCommands) {

@@ -156,8 +156,7 @@ public class NPCGoals {
         }
 
         private boolean isSammlerClass(NPCClass npcClass) {
-            return npcClass == NPCClass.STONE_MINER || npcClass == NPCClass.IRON_MINER ||
-                   npcClass == NPCClass.GOLD_MINER || npcClass == NPCClass.FARMER;
+            return npcClass.isCollector();
         }
     }
 
@@ -229,12 +228,7 @@ public class NPCGoals {
                 // Simuliere Verarbeitung mit Partikel (alle 30 Ticks)
                 if (idleTimer % 30 == 0 && villager.getWorld() instanceof ServerWorld serverWorld) {
                     // Cook: Rauch, Blacksmith: Funken, Alchemist: Enchant
-                    var particleType = switch (npcClass) {
-                        case COOK -> ParticleTypes.SMOKE;
-                        case BLACKSMITH -> ParticleTypes.LAVA;
-                        case ALCHEMIST -> ParticleTypes.ENCHANT;
-                        default -> ParticleTypes.HAPPY_VILLAGER;
-                    };
+                    var particleType = npcClass == NPCClass.SMITH ? ParticleTypes.LAVA : ParticleTypes.SMOKE;
 
                     serverWorld.spawnParticles(particleType,
                         villager.getX(), villager.getY() + 1.0, villager.getZ(),
@@ -259,8 +253,7 @@ public class NPCGoals {
         }
 
         private boolean isVerarbeiterClass(NPCClass npcClass) {
-            return npcClass == NPCClass.COOK || npcClass == NPCClass.BLACKSMITH ||
-                   npcClass == NPCClass.ALCHEMIST;
+            return npcClass.getRole() == NPCClass.Role.CRAFTER;
         }
     }
 
@@ -361,7 +354,7 @@ public class NPCGoals {
 
                     serverWorld.playSound(null, healTarget.getBlockPos(),
                         SoundEvents.ENTITY_PLAYER_LEVELUP, net.minecraft.sound.SoundCategory.NEUTRAL,
-                        0.3f, 1.5f);
+                        com.chaosstream.util.SoundMix.v(0.3f), 1.5f);
                 }
 
                 healCooldown = HEAL_INTERVAL;
@@ -502,7 +495,7 @@ public class NPCGoals {
 
                     serverWorld.playSound(null, corePos,
                         SoundEvents.BLOCK_ANVIL_USE, net.minecraft.sound.SoundCategory.BLOCKS,
-                        0.5f, 1.2f);
+                        com.chaosstream.util.SoundMix.v(0.5f), 1.2f);
                 }
 
                 repairCooldown = REPAIR_INTERVAL;
@@ -694,7 +687,7 @@ public class NPCGoals {
                     if (villager.getWorld() instanceof ServerWorld serverWorld) {
                         serverWorld.playSound(null, villager.getBlockPos(),
                             SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, net.minecraft.sound.SoundCategory.HOSTILE,
-                            0.7f, 1.0f);
+                            com.chaosstream.util.SoundMix.v(0.7f), 1.0f);
                     }
                 }
             } else {
@@ -732,11 +725,7 @@ public class NPCGoals {
             // Sammler: Moderate Damage (Werkzeuge)
             // Verarbeiter: Geringe Damage (keine Kampf-Erfahrung)
             // Supporter: Sehr geringe Damage (Support-Fokus)
-            return switch (npcClass) {
-                case STONE_MINER, IRON_MINER, GOLD_MINER, FARMER, MUSHROOM_COLLECTOR, WOOD_COLLECTOR -> 4.0f; // Moderate
-                case COOK, BLACKSMITH, BLASTER, ALCHEMIST -> 3.0f; // Gering
-                case HEALER, BUILDER -> 2.0f; // Sehr gering
-            };
+            return npcClass.getMeleeDamage();
         }
     }
 

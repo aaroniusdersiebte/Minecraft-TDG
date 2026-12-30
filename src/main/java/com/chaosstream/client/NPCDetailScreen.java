@@ -2,6 +2,7 @@ package com.chaosstream.client;
 
 import com.chaosstream.client.hud.NPCDetailData;
 import com.chaosstream.economy.ResourceType;
+import com.chaosstream.npc.NPCClass;
 import com.chaosstream.network.NPCActionPacket;
 import com.chaosstream.npc.stats.NPCStat;
 import net.fabricmc.api.EnvType;
@@ -11,6 +12,8 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
 
+import java.util.List;
+import java.util.ArrayList;
 import java.util.Map;
 
 /**
@@ -53,11 +56,13 @@ public class NPCDetailScreen extends Screen {
     private static final int XP_BAR_BG = 0xFF1A1A1A;
     private static final int XP_BAR_FG = 0xFF44FF44;
 
-    // Klassen für Klassenwechsel-Buttons
-    private static final String[] NPC_CLASSES = {
-        "STONE_MINER", "IRON_MINER", "GOLD_MINER", "FARMER", "MUSHROOM_COLLECTOR", "WOOD_COLLECTOR",
-        "COOK", "BLACKSMITH", "ALCHEMIST", "BLASTER", "HEALER", "BUILDER"
-    };
+    /** MG10: 4 Rollen; ab Level 10 zusätzlich die 2 Spezialisierungen der eigenen Rolle. */
+    private List<NPCClass> classButtons() {
+        List<NPCClass> result = new ArrayList<>(NPCClass.baseClasses());
+        NPCClass current = NPCClass.parse(data.npcClassName);
+        if (current != null && data.level >= NPCClass.SPEC_LEVEL) result.addAll(current.specializations());
+        return result;
+    }
 
     public NPCDetailScreen(NPCDetailData data) {
         super(Text.literal("NPC Details"));
@@ -108,16 +113,16 @@ public class NPCDetailScreen extends Screen {
         int col = 0;
         int row = 0;
 
-        for (String npcClass : NPC_CLASSES) {
-            if (npcClass.equals(data.npcClassName)) continue; // Aktuelle Klasse überspringen
+        for (NPCClass npcClass : classButtons()) {
+            if (npcClass.name().equals(data.npcClassName)) continue; // Aktuelle Klasse überspringen
 
             String displayName = getShortClassName(npcClass);
             int bx = panelLeft + PADDING + col * (classButtonWidth + 4);
             int by = panelTop + PANEL_HEIGHT - 75 + row * (classButtonHeight + 3);
 
-            final String targetClass = npcClass;
+            final String targetClass = npcClass.toCommandString();
             this.addDrawableChild(ButtonWidget.builder(Text.literal(displayName), button -> {
-                ClientNetworkHandler.sendNPCAction(data.workerUUID, NPCActionPacket.Action.CHANGE_CLASS, targetClass.toLowerCase());
+                ClientNetworkHandler.sendNPCAction(data.workerUUID, NPCActionPacket.Action.CHANGE_CLASS, targetClass);
             }).dimensions(bx, by, classButtonWidth, classButtonHeight).build());
 
             col++;
@@ -332,22 +337,9 @@ public class NPCDetailScreen extends Screen {
         };
     }
 
-    private String getShortClassName(String className) {
-        return switch (className) {
-            case "STONE_MINER" -> "Stein";
-            case "IRON_MINER" -> "Eisen";
-            case "GOLD_MINER" -> "Gold";
-            case "FARMER" -> "Bauer";
-            case "MUSHROOM_COLLECTOR" -> "Pilz";
-            case "WOOD_COLLECTOR" -> "Holz";
-            case "COOK" -> "Koch";
-            case "BLACKSMITH" -> "Schmied";
-            case "ALCHEMIST" -> "Alchm";
-            case "BLASTER" -> "Bastler";
-            case "HEALER" -> "Heiler";
-            case "BUILDER" -> "Builder";
-            default -> className.substring(0, Math.min(6, className.length()));
-        };
+    private String getShortClassName(NPCClass npcClass) {
+        String name = npcClass.getDisplayName();
+        return name.length() <= 9 ? name : name.substring(0, 8) + ".";
     }
 
     @Override

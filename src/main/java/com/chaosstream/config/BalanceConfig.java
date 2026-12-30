@@ -88,12 +88,28 @@ public final class BalanceConfig {
             }
         }
 
+        boolean migrated = false;
+        if (user != null && isPreMg10(user)) {
+            try {
+                Files.copy(file.toPath(), new File(file.getPath() + ".pre-mg10").toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException e) {
+                LOGGER.error("{} konnte nicht gesichert werden: {}", file.getName(), e.getMessage());
+                warnings.add(file.getName() + " nicht gesichert: " + e.getMessage());
+                return new LoadResult(false, warnings);
+            }
+            dropPreMg10(user);
+            migrated = true;
+            warnings.add("Alte Klassen/Rezepte/Upgrade-Kosten ersetzt (MG10), Sicherung: "
+                    + file.getName() + ".pre-mg10");
+        }
+
         JsonObject effective = merge(DEFAULTS, user == null ? new JsonObject() : user, "", warnings);
         checkOrder(effective, warnings);
         current = new BalanceConfig(effective);
 
-        boolean write = user == null;
-        if (user != null) write = addMissing(DEFAULTS, user, "");
+        boolean write = user == null || migrated;
+        if (user != null) write |= addMissing(DEFAULTS, user, "");
         if (write) {
             try (Writer writer = DataFiles.atomicWriter(file)) {
                 GSON.toJson(user == null ? DEFAULTS : user, writer);
@@ -103,6 +119,31 @@ public final class BalanceConfig {
         }
         warnings.forEach(w -> LOGGER.warn("Balancing: {}", w));
         return new LoadResult(true, warnings);
+    }
+
+    // ==================== Migration ====================
+
+    /** Vor MG10: 12 Klassen und Sammel-Ketten. */
+    private static boolean isPreMg10(JsonObject user) {
+        return hasKey(user, "classes", "stone_miner") || hasKey(user, "recipes", "cooked_food");
+    }
+
+    private static boolean hasKey(JsonObject user, String section, String key) {
+        return user.has(section) && user.get(section).isJsonObject() && user.getAsJsonObject(section).has(key);
+    }
+
+    /** Entfernt alles, was auf alten Klassen/Ressourcen beruht; addMissing setzt die neuen Standards ein. */
+    private static void dropPreMg10(JsonObject user) {
+        user.remove("classes");
+        user.remove("recipes");
+        if (user.has("costs") && user.get("costs").isJsonObject()) {
+            user.getAsJsonObject("costs").remove("revival_food");
+        }
+        if (user.has("towers") && user.get("towers").isJsonObject()) {
+            user.getAsJsonObject("towers").entrySet().forEach(tower -> {
+                if (tower.getValue().isJsonObject()) tower.getValue().getAsJsonObject().remove("upgrade_cost");
+            });
+        }
     }
 
     // ==================== Zugriff ====================
@@ -144,7 +185,7 @@ public final class BalanceConfig {
     /** @return Kosten in Dorf-Ressourcen */
     public Map<ResourceType, Integer> getResourceCost(String path) {
         Map<ResourceType, Integer> result = new EnumMap<>(ResourceType.class);
-        getIntMap(path).forEach((name, amount) -> result.put(ResourceType.valueOf(name.toUpperCase()), amount));
+        getIntMap(path).forEach((name, amount) -> result.merge(ResourceType.fromString(name), amount, Integer::sum));
         return Collections.unmodifiableMap(result);
     }
 
@@ -162,6 +203,7 @@ public final class BalanceConfig {
     /** Tabellen mit frei wählbaren Schlüsseln: der Nutzerwert ersetzt die ganze Tabelle. */
     private static boolean isFreeMap(String path) {
         return path.equals("waves.core_damage") || path.equals("costs.watchtower")
+                || (path.startsWith("traps.") && path.endsWith(".cost"))
                 || (path.startsWith("towers.") && (path.endsWith(".cost")
                 || path.endsWith(".level2") || path.endsWith(".level3")));
     }
@@ -169,7 +211,7 @@ public final class BalanceConfig {
     private static double minimum(String path) {
         String key = path.substring(path.lastIndexOf('.') + 1);
         return switch (key) {
-            case "spawn_locations", "min_spawn_distance", "max_spawn_distance", "warning_ticks",
+            case "stock_limit", "max_batches", "spawn_locations", "min_spawn_distance", "max_spawn_distance", "warning_ticks",
                  "cooldown_ticks", "interval_ticks", "nights", "input", "ammo_per_shot", "tower_reload_ammo" -> 1;
             case "max_multiplier" -> 1;
             default -> path.startsWith("tower_levels.") ? 0.05 : 0;
