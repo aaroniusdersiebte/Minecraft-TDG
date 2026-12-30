@@ -58,7 +58,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 ### 1.5 Show, Overlay & Atmosphäre
 | # | Thema | Kern | Aufw. |
 |---|---|---|---|
-| MO3 | Nacht-Zusammenfassung | Bei Tagesanbruch Titel + Overlay-Karte: Kills, MVP-NPC, gerettete NPCs, Chaos-Veränderung – natürlicher Moment für Streamer-Kommentar und Clip | S |
 | MO4 | Sound-Mischung prüfen | Viele parallele Sounds (Raid Horn, Wither, Portal-Ambient) können Stimme/Musik überdecken. → globale Lautstärke-Stufe in `chaos-settings.json`, Ambient-Portal-Sound abschaltbar | S |
 | MO5 | Partikel-Budget | 15+ Partikelarten dauerhaft (`ParticleEffectManager`) → FPS-Einbruch beim Encoding. Qualitätsstufe (niedrig/mittel/hoch), auf „niedrig“ keine Dauer-Portalpartikel | S |
 | MO6 | Clip-Marker | Boss, MVP, Game-Over mit Zeitstempel in `highlights.json` für den VOD-Schnitt | S |
