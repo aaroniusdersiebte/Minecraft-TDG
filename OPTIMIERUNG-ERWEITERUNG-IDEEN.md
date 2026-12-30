@@ -49,7 +49,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 |---|---|---|---|
 | MG10 | ⚠️ Rework: Wirtschaft verschlanken | 12 Klassen / viele Ressourcen → 4 Rollen (Kämpfer, Sammler, Handwerker, Heiler) mit Spezialisierung ab Level 10 | L |
 | MG11 | Fallen und Mauerbau sichtbar | Baumeister setzen Stacheln, Barrikaden, Teerfelder; Chat wählt den Sektor | M |
-| MG13 | Sichtbare Ausrüstungsstufen | NPCs zeigen Level/Spezialisierung über Waffe und Rüstung | S |
 
 
 ### 1.5 Show, Overlay & Atmosphäre

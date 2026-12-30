@@ -20,6 +20,7 @@ import org.joml.Matrix4f;
  * - HP-Balken (Grün → Gelb → Rot)
  * - Level-Badge mit Farbe
  * - Name in Klassenfarbe, Krone für Top-3
+ * - Waffe/Rüstung nach Level und Spezialisierung (MG13)
  * - Veteranen-Sterne und überlebte Tage
  * - Aktivitäts-Anzeige
  */
@@ -54,6 +55,7 @@ public class CustomWorkerRenderer extends MobEntityRenderer<CustomWorkerEntity, 
             new VillagerResemblingModel<>(context.getPart(EntityModelLayers.VILLAGER)),
             0.5f // Shadow-Radius
         );
+        this.addFeature(new WorkerGearFeatureRenderer(this, context));
     }
 
     @Override
@@ -129,8 +131,8 @@ public class CustomWorkerRenderer extends MobEntityRenderer<CustomWorkerEntity, 
         }
 
         float starX = startX + textRenderer.getWidth(crownText);
-        if (stars > 0) {
-            textRenderer.draw(starText, starX, lineY, VETERAN_COLORS[stars - 1], false, matrix,
+        if (!starText.isEmpty()) {
+            textRenderer.draw(starText, starX, lineY, VETERAN_COLORS[Math.max(stars, 1) - 1], false, matrix,
                 vertexConsumers, TextRenderer.TextLayerType.NORMAL, background, light);
         }
 

@@ -442,6 +442,19 @@ chaos_start/end/delta,core_*,created_at,shown_until}|null`. `stream-overlay.html
 - Reihenfolge in `DayNightManager`: `evaluateDawn` vor der Saison, `drawNew` nach den Karten. `sim/` rechnet ohne.
 - Neuer Auftrag: `QuestType` + Zahlen + Auswahl/Titel in `DailyQuestManager`.
 
+### Sichtbare Ausrüstung (MG13)
+Rein optisch: `npc/NpcGear` leitet aus Level (Stufen ab 1/5/10/15/20, Glanz ab 25) und Klasse Waffe + Rüstung ab,
+`client/render/WorkerGearFeatureRenderer` zeichnet sie (Spezialisierung = eigenes Item + Kappe in Klassenfarbe).
+Keine echten Rüstungs-Items anlegen (Attribute würden das Balancing ändern).
+
+### Fallen (MG11, Paket `trap/`)
+- Chat wählt mit `!falle <richtung>` (8 Richtungen, `TrapVotes`: letzte Stimme je Zuschauer, Reset bei Tagesanbruch);
+  Klassen mit `repairs()` setzen dort **tagsüber** vor der Mauer Stacheln, Barrikade (Zaun), Teerfeld (Teppich),
+  `WorkGoals.BuildTrapGoal`. Ohne Stimmen: schwächste Seite. Fallen nutzen sich ab, wirken nur auf `HostileEntity`.
+- Bauplan `TrapPlan`, Zahlen `traps.*` in `chaos-balance.json`, Stand `<welt>/chaosstream/traps.json`;
+  `/chaos traps [sector <richtung>|build|clear]` (`build` = sofort und kostenlos, zum Testen). `sim/` rechnet ohne.
+- Visualizer: `TrapVote.js` → `trap_vote {votes:{zuschauer:richtung}}`; `overlay-state.json → traps`.
+
 ### Treue-Belohnung
 `ViewerLoyalty` zählt Streams pro Zuschauer in `viewer-loyalty.json` (neuer Stream nach 6h Pause; überlebt
 Permadeath). Ab 3/5/10 Streams 1/2/3 Sterne im Namensschild. `days_survived` (npcs.json) zählt pro NPC bei
