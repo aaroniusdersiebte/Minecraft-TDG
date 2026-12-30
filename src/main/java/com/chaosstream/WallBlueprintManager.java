@@ -231,6 +231,42 @@ public class WallBlueprintManager {
         return Math.min(SECTOR_COUNT - 1, Math.max(0, sector));
     }
 
+    /**
+     * Mauerseite eines Versatzes zum Core.
+     *
+     * @return 0=Ost, 1=Süd, 2=West, 3=Nord
+     */
+    public static int sideOf(double dx, double dz) {
+        if (Math.abs(dx) >= Math.abs(dz)) return dx >= 0 ? 0 : 2;
+        return dz >= 0 ? 1 : 3;
+    }
+
+    /**
+     * MG12: Zustand der vier Mauerseiten (ungecacht). Ungeladene Blöcke zählen getrennt.
+     * Muss auf dem Server-Thread aufgerufen werden.
+     */
+    public synchronized SideStatus[] getSideStatus(ServerWorld world, BlockPos corePos) {
+        int[] total = new int[4];
+        int[] missing = new int[4];
+        int[] unloaded = new int[4];
+        long[] hash = new long[4];
+        for (BlockPos pos : blueprint.keySet()) {
+            int side = sideOf(pos.getX() - corePos.getX(), pos.getZ() - corePos.getZ());
+            total[side]++;
+            hash[side] += pos.asLong() * 31 + 1;
+            if (!world.isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)) {
+                unloaded[side]++;
+            } else if (!world.getBlockState(pos).isIn(WALL_BLOCKS)) {
+                missing[side]++;
+            }
+        }
+        SideStatus[] result = new SideStatus[4];
+        for (int i = 0; i < 4; i++) {
+            result[i] = new SideStatus(total[i], missing[i], unloaded[i], hash[i]);
+        }
+        return result;
+    }
+
     public synchronized int getBlueprintSize() {
         return blueprint.size();
     }
@@ -290,6 +326,13 @@ public class WallBlueprintManager {
     }
 
     public record WallBlockTarget(BlockPos pos, Block block) {}
+
+    public record SideStatus(int total, int missing, int unloaded, long hash) {
+        /** Abgerundet: 100 erst, wenn wirklich nichts fehlt. */
+        public int percent() {
+            return total == 0 ? 100 : (total - missing) * 100 / total;
+        }
+    }
 
     /**
      * Mauer-Status: Prozent intakt, fehlende Blöcke, Soll-Blöcke gesamt.

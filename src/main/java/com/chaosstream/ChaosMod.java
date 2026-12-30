@@ -221,6 +221,11 @@ public class ChaosMod implements ModInitializer {
             // Update scoreboard
             if (ticks % 20 == 0) {
                 TickProfiler.run("Upgrade-Karten", () -> com.chaosstream.cards.UpgradeCardManager.getInstance().tick(tickServer)); // MG9
+                TickProfiler.run("Tagesauftrag", () -> com.chaosstream.quest.DailyQuestManager.getInstance().tick(tickServer)); // MG12
+            }
+
+            if (ticks % 10 == 0) {
+                TickProfiler.run("Fallen", () -> com.chaosstream.trap.TrapManager.getInstance().tick(tickServer)); // MG11
             }
 
             TickProfiler.run("Scoreboard", () -> getScoreboardManager().tick(tickServer));
@@ -302,7 +307,10 @@ public class ChaosMod implements ModInitializer {
                 NetworkHandler.sendPlayerStatsToClient(deadPlayer);
             }
 
-            if (entity instanceof net.minecraft.entity.mob.Monster) NightLogSummary.countKill();
+            if (entity instanceof net.minecraft.entity.mob.Monster) {
+                NightLogSummary.countKill();
+                com.chaosstream.quest.DailyQuestManager.getInstance().onMonsterKill(); // MG12
+            }
             // Monster-Kill → XP für angreifenden Spieler
             if (entity instanceof HostileEntity && !(entity instanceof net.minecraft.server.network.ServerPlayerEntity)) {
                 net.minecraft.entity.Entity attacker = damageSource.getAttacker();
@@ -358,6 +366,8 @@ public class ChaosMod implements ModInitializer {
             getBaseUpgradeManager().save();
             com.chaosstream.season.SeasonManager.getInstance().save();
             com.chaosstream.cards.UpgradeCardManager.getInstance().save();
+            com.chaosstream.quest.DailyQuestManager.getInstance().save();
+            com.chaosstream.trap.TrapManager.getInstance().save();
 
             // Economy-/NPC-Daten
             getNPCManager().saveNPCs();

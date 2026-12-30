@@ -67,6 +67,7 @@ public class VillageManager {
                 * com.chaosstream.cards.CardEffects.factor(com.chaosstream.cards.CardEffect.CORE_DAMAGE_TAKEN))); // MG9
         }
         coreHP = Math.max(0, coreHP - damage);
+        if (damage > 0) com.chaosstream.quest.DailyQuestManager.getInstance().onCoreDamaged(); // MG12
         ChaosMod.LOGGER.info("Village core damaged! HP: {}/{}", coreHP, MAX_CORE_HP);
 
         if (coreHP <= 0) {

@@ -119,6 +119,7 @@ public class GameOverManager {
 
         com.chaosstream.season.SeasonManager.getInstance().onDefeat(world.getServer()); // MG8
         com.chaosstream.cards.UpgradeCardManager.getInstance().reset(world.getServer()); // MG9
+        com.chaosstream.quest.DailyQuestManager.getInstance().reset(); // MG12
         exportJson(true);
         LOGGER.info("Game-Over-Show gestartet (Tage: {}, Chaos: {}, Peak: {})",
             snapshot.daysSurvived, snapshot.chaosLevel, snapshot.peakChaos);
@@ -288,6 +289,9 @@ public class GameOverManager {
 
         // Laufende Show abbrechen
         showActive = false;
+
+        // MG11: Fallen gehören zum alten Dorf
+        com.chaosstream.trap.TrapManager.getInstance().clear(server);
 
         // Dorfkern + Tage
         villageManager.startNewVillage();

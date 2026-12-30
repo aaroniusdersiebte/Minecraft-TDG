@@ -129,11 +129,20 @@ public class DayNightManager {
         // 8. Expeditions-Freiwilligen-Pool leeren (Freiwilligkeit gilt nur für den jeweiligen Tag)
         com.chaosstream.npc.expedition.ExpeditionManager.getInstance().resetVolunteerPool();
 
+        // MG12: alten Tagesauftrag vor der Saison-Auswertung abrechnen
+        com.chaosstream.quest.DailyQuestManager.getInstance().evaluateDawn(server);
+
         // 9. MG8: Nacht für die Saison zählen (ggf. Sieg)
         com.chaosstream.season.SeasonManager.getInstance().onDawn(server);
 
         // 10. MG9: Upgrade-Karten zur Wahl stellen (nach der Saison-Auswertung)
         com.chaosstream.cards.UpgradeCardManager.getInstance().onDawn(server);
+
+        // 11. MG12: Auftrag für den neuen Tag
+        com.chaosstream.quest.DailyQuestManager.getInstance().drawNew(server);
+
+        // 11. MG11: neue Wahl der Fallen-Richtung
+        com.chaosstream.trap.TrapManager.getInstance().onDawn();
     }
 
     /**

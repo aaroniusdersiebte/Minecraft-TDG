@@ -403,6 +403,10 @@
                 <div class="stat-label"><span class="stat-icon">🌊</span><span>Welle</span></div>
                 <div class="stat-value" id="waveValue">–</div>
             </div>
+            <div class="stat-row" id="questRow" style="display:none">
+                <div class="stat-label"><span class="stat-icon">🎯</span><span id="questTitle"></span></div>
+                <div class="stat-value" id="questValue"></div>
+            </div>
             <div class="stat-row">
                 <div class="stat-label"><span class="stat-icon">👥</span><span>NPCs</span></div>
                 <div class="stat-value" id="npcValue">0</div>
@@ -511,6 +515,7 @@
             updateChaos(d.chaos || {});
             updateDay(d.night || {}, d.season || {});
             updateWave(d.wave || {});
+            updateQuest(d.quest || {});
             const npcs = d.npcs || {};
             document.getElementById('npcValue').innerHTML =
                 (npcs.alive || 0) + (npcs.dead ? `<span class="sub-value">☠ ${npcs.dead}</span>` : '');
@@ -566,6 +571,13 @@
                 text += `<span class="sub-value">nächste in ${m}:${s}</span>`;
             }
             document.getElementById('waveValue').innerHTML = text;
+        }
+
+        function updateQuest(quest) {
+            document.getElementById('questRow').style.display = quest.title ? '' : 'none';
+            document.getElementById('questTitle').textContent = quest.title || '';
+            const mark = quest.status === 'done' ? '✅' : quest.status === 'failed' ? '❌' : (quest.progress || '');
+            document.getElementById('questValue').textContent = mark;
         }
 
         function updateCoreHP(hp, maxHP, percentage) {

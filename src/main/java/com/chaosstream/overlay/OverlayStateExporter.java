@@ -112,6 +112,8 @@ public final class OverlayStateExporter {
 
         root.add("season", com.chaosstream.season.SeasonManager.getInstance().toOverlayJson()); // MG8
         root.add("cards", com.chaosstream.cards.UpgradeCardManager.getInstance().toJson()); // MG9
+        root.add("quest", com.chaosstream.quest.DailyQuestManager.getInstance().toJson()); // MG12
+        root.add("traps", com.chaosstream.trap.TrapManager.getInstance().toJson()); // MG11
 
         // ===== Dorfkern =====
         JsonObject core = new JsonObject();

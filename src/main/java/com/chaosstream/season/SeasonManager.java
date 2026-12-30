@@ -254,6 +254,7 @@ public final class SeasonManager {
         }
 
         com.chaosstream.cards.UpgradeCardManager.getInstance().reset(server); // MG9
+        com.chaosstream.quest.DailyQuestManager.getInstance().reset(); // MG12
         BaseUpgradeManager.getInstance().resetProgress(server);
         XPManager.getInstance().clearPendingLevelUps();
         NPCManager.getInstance().resetProgression();

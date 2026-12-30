@@ -39,6 +39,7 @@ final class NpcLifecycle {
 
         LOGGER.info("NPC gestorben: {} - wird zur Revival-Queue hinzugefügt", worker.getViewerName());
         com.chaosstream.NightLogSummary.countNpcDeath(); // MG1/MG3: Nacht-NPC-Tode
+        com.chaosstream.quest.DailyQuestManager.getInstance().onNpcDeath(); // MG12
 
         // Follower-Cleanup (muss VOR State-Änderung passieren)
         if (worker.isFollowing()) {
@@ -237,11 +238,14 @@ final class NpcLifecycle {
             return false;
         }
 
-        NPCClass newClass = NPCClass.fromString(newClassStr);
-        if (newClass == null) {
+        NPCClass requested = NPCClass.parse(newClassStr);
+        if (requested == null) {
             LOGGER.warn("Ungültige Klasse: {}", newClassStr);
             return false;
         }
+        // MG10: Gleiche Rolle erneut gewählt → Spezialisierung bleibt
+        NPCClass newClass = worker.getNpcClass().getRole() == requested.getRole()
+            ? worker.getNpcClass() : requested.baseClass();
 
         CustomWorkerEntity entity = manager.entities.get(worker.getEntityUUID());
         if (entity == null || !entity.isAlive()) {

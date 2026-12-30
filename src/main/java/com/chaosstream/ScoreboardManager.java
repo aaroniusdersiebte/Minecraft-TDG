@@ -190,6 +190,12 @@ public class ScoreboardManager {
         // === ZEILE: Leerzeile ===
         setScore(scoreboard, objective, "    ", line--);
 
+        // === ZEILE: Tagesauftrag (MG12) ===
+        String quest = com.chaosstream.quest.DailyQuestManager.getInstance().describe();
+        if (quest != null) {
+            setScore(scoreboard, objective, "§b🎯 " + quest, line--);
+        }
+
         // === ZEILE: Top Worker ===
         com.chaosstream.npc.WorkerNPC topWorker = getTopWorker(npcManager);
         if (topWorker != null) {

@@ -50,6 +50,13 @@ public class CommandHandler {
                 .then(CommandManager.literal("off").executes(ctx -> setSeason(ctx, false)))
                 .then(CommandManager.literal("next").executes(CommandHandler::nextSeason))
                 .then(CommandManager.literal("hall").executes(CommandHandler::seasonHall)))
+            // MG12: Tagesauftrag
+            .then(CommandManager.literal("quest")
+                .executes(ctx -> quest(ctx, "status"))
+                .then(CommandManager.literal("new").executes(ctx -> quest(ctx, "new")))
+                .then(CommandManager.literal("reset").executes(ctx -> quest(ctx, "reset")))
+                .then(CommandManager.literal("on").executes(ctx -> quest(ctx, "on")))
+                .then(CommandManager.literal("off").executes(ctx -> quest(ctx, "off"))))
             // MG9: Upgrade-Karten
             .then(CommandManager.literal("cards")
                 .executes(ctx -> cards(ctx, "status"))
@@ -59,6 +66,14 @@ public class CommandHandler {
                 .then(CommandManager.literal("vote")
                     .then(CommandManager.argument("choice", IntegerArgumentType.integer(1, 3))
                         .executes(ctx -> cards(ctx, "vote")))))
+            // MG11: Fallenbau
+            .then(CommandManager.literal("traps")
+                .executes(ctx -> traps(ctx, "status"))
+                .then(CommandManager.literal("build").executes(ctx -> traps(ctx, "build")))
+                .then(CommandManager.literal("clear").executes(ctx -> traps(ctx, "clear")))
+                .then(CommandManager.literal("sector")
+                    .then(CommandManager.argument("direction", StringArgumentType.greedyString())
+                        .executes(ctx -> traps(ctx, "sector")))))
             .then(CommandManager.literal("level")
                 .executes(CommandHandler::getChaosLevel))
             // MP1: Tick-Profiler (ms pro Mod-Bereich, letzte 60 s)
@@ -439,6 +454,23 @@ public class CommandHandler {
         }
     }
 
+    /** MG12: /chaos quest [new|reset|on|off] – "reset" verwirft, tagsüber folgt sofort ein neuer. */
+    private static int quest(CommandContext<ServerCommandSource> context, String action) {
+        var manager = com.chaosstream.quest.DailyQuestManager.getInstance();
+        ServerCommandSource source = context.getSource();
+        switch (action) {
+            case "new" -> manager.drawNew(source.getServer());
+            case "reset" -> manager.reset();
+            case "on" -> manager.setEnabled(true);
+            case "off" -> manager.setEnabled(false);
+            default -> {
+            }
+        }
+        String quest = manager.describe();
+        source.sendFeedback(() -> Text.literal("§bTagesauftrag: §f" + (quest != null ? quest : "keiner")), false);
+        return 1;
+    }
+
     /** MG9: /chaos cards [start|end|reset|vote n] */
     private static int cards(CommandContext<ServerCommandSource> context, String action) {
         var manager = com.chaosstream.cards.UpgradeCardManager.getInstance();
@@ -465,6 +497,33 @@ public class CommandHandler {
             .append(e.getAsJsonObject().get("title").getAsString())
             .append(" x").append(e.getAsJsonObject().get("count").getAsInt()));
         source.sendFeedback(() -> Text.literal(text.toString()), false);
+        return 1;
+    }
+
+    private static int traps(CommandContext<ServerCommandSource> context, String action) {
+        var manager = com.chaosstream.trap.TrapManager.getInstance();
+        ServerCommandSource source = context.getSource();
+        switch (action) {
+            case "build" -> {
+                int built = manager.buildAll(source.getServer().getOverworld());
+                source.sendFeedback(() -> Text.literal("§a" + built + " Fallen gesetzt."), true);
+            }
+            case "clear" -> manager.clear(source.getServer());
+            case "sector" -> {
+                var sector = com.chaosstream.trap.TrapSector.parse(StringArgumentType.getString(context, "direction"));
+                if (sector == null) {
+                    source.sendError(Text.literal("§cRichtung: nord, nordost, ost, südost, süd, südwest, west, nordwest"));
+                    return 0;
+                }
+                manager.setSector(source.getServer(), sector);
+            }
+            default -> {
+            }
+        }
+        var json = manager.toJson();
+        source.sendFeedback(() -> Text.literal("§6Fallen: §f" + json.get("count").getAsInt() + "/"
+            + json.get("max").getAsInt() + " §7| Richtung: "
+            + (json.get("sector").isJsonNull() ? "noch keine" : json.get("sector").getAsString())), false);
         return 1;
     }
 
@@ -827,11 +886,11 @@ public class CommandHandler {
             String className = StringArgumentType.getString(context, "class");
 
             // Parse NPC-Klasse
-            com.chaosstream.npc.NPCClass npcClass = com.chaosstream.npc.NPCClass.fromString(className);
+            com.chaosstream.npc.NPCClass npcClass = com.chaosstream.npc.NPCClass.parseRole(className);
 
             if (npcClass == null) {
                 context.getSource().sendError(
-                    Text.literal("§c✗ Ungültige Klasse! Gültige Klassen: stone_miner, iron_miner, gold_miner, farmer, cook, blacksmith, alchemist, healer, builder")
+                    Text.literal("§c✗ Ungültige Klasse! Gültige Klassen: fighter, gatherer, crafter, healer")
                 );
                 return 0;
             }
@@ -878,7 +937,8 @@ public class CommandHandler {
 
             BlockPos corePos = villageManager.getVillageCorePos();
             com.chaosstream.economy.WorkplaceManager workplaceManager = com.chaosstream.economy.WorkplaceManager.getInstance();
-            com.chaosstream.npc.NPCClass[] classes = com.chaosstream.npc.NPCClass.values();
+            com.chaosstream.npc.NPCClass[] classes =
+                com.chaosstream.npc.NPCClass.baseClasses().toArray(new com.chaosstream.npc.NPCClass[0]);
 
             double radius = 5.0;
             double angleStep = 2.0 * Math.PI / classes.length;
@@ -901,19 +961,11 @@ public class CommandHandler {
                 workplaceManager.setWorkplace(npcClass, workPos);
 
                 // Setze Block zur Visualisierung (optional)
-                net.minecraft.block.Block block = switch (npcClass) {
-                    case STONE_MINER -> net.minecraft.block.Blocks.STONE;
-                    case IRON_MINER -> net.minecraft.block.Blocks.IRON_ORE;
-                    case GOLD_MINER -> net.minecraft.block.Blocks.GOLD_ORE;
-                    case FARMER -> net.minecraft.block.Blocks.COMPOSTER;
-                    case MUSHROOM_COLLECTOR -> net.minecraft.block.Blocks.BROWN_MUSHROOM_BLOCK;
-                    case WOOD_COLLECTOR -> net.minecraft.block.Blocks.OAK_LOG;
-                    case COOK -> net.minecraft.block.Blocks.FURNACE;
-                    case BLACKSMITH -> net.minecraft.block.Blocks.ANVIL;
-                    case BLASTER -> net.minecraft.block.Blocks.TNT;
-                    case ALCHEMIST -> net.minecraft.block.Blocks.BREWING_STAND;
+                net.minecraft.block.Block block = switch (npcClass.getRole()) {
+                    case FIGHTER -> net.minecraft.block.Blocks.TARGET;
+                    case GATHERER -> net.minecraft.block.Blocks.COMPOSTER;
+                    case CRAFTER -> net.minecraft.block.Blocks.CRAFTING_TABLE;
                     case HEALER -> net.minecraft.block.Blocks.RED_WOOL;
-                    case BUILDER -> net.minecraft.block.Blocks.CRAFTING_TABLE;
                 };
 
                 world.setBlockState(workPos, block.getDefaultState());

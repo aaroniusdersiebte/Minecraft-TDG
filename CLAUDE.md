@@ -435,6 +435,13 @@ chaos_start/end/delta,core_*,created_at,shown_until}|null`. `stream-overlay.html
 - Stimmen: Visualizer `!karte 1/2/3` (`CardVote.js`, gebündelt `card_vote {round_id, votes}`), Ansagen aus
   `card-vote.json` (Server-Root); `overlay-state.json → cards`; HUD über `CardStatePacket`.
 
+### Tagesaufträge (MG12, Paket `quest/`)
+- Ein Ziel je Tag bis zum nächsten Morgen (Mauerseite 100 %, kein NPC-Tod, Kern unbeschädigt, N Kills, Lagerbestand),
+  Belohnung Rohstoffe + NPC-XP. Stand: `<welt>/chaosstream/daily-quest.json`; Zahlen: `quests.*` in `chaos-balance.json`.
+  `/chaos quest [new|reset|on|off]`; `overlay-state.json → quest`, Sidebar, `stream-overlay.html`.
+- Reihenfolge in `DayNightManager`: `evaluateDawn` vor der Saison, `drawNew` nach den Karten. `sim/` rechnet ohne.
+- Neuer Auftrag: `QuestType` + Zahlen + Auswahl/Titel in `DailyQuestManager`.
+
 ### Treue-Belohnung
 `ViewerLoyalty` zählt Streams pro Zuschauer in `viewer-loyalty.json` (neuer Stream nach 6h Pause; überlebt
 Permadeath). Ab 3/5/10 Streams 1/2/3 Sterne im Namensschild. `days_survived` (npcs.json) zählt pro NPC bei
