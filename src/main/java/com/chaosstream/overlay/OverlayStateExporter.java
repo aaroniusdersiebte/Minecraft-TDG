@@ -40,6 +40,9 @@ public final class OverlayStateExporter {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static String lastWritten = null;
+    private static long lastWriteMs = 0;
+    /** Spätestens dann neu schreiben, damit das Overlay (10 s Grenze) die Verbindung nicht für tot hält. */
+    private static final long HEARTBEAT_MS = 5000;
 
     private OverlayStateExporter() {}
 
@@ -47,12 +50,14 @@ public final class OverlayStateExporter {
     public static void export(MinecraftServer server) {
         try {
             JsonObject root = build(server);
-            // Unverändert (ohne timestamp) → nicht neu schreiben
+            // Unverändert (ohne timestamp) → nur als Heartbeat neu schreiben
             String compare = GSON.toJson(root);
-            if (compare.equals(lastWritten)) return;
+            long now = System.currentTimeMillis();
+            if (compare.equals(lastWritten) && now - lastWriteMs < HEARTBEAT_MS) return;
             lastWritten = compare;
+            lastWriteMs = now;
 
-            root.addProperty("timestamp", System.currentTimeMillis());
+            root.addProperty("timestamp", now);
             File file = DataFiles.exchange(FILE_NAME);
             try (Writer writer = DataFiles.atomicWriter(file)) {
                 GSON.toJson(root, writer);

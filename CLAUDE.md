@@ -82,6 +82,12 @@ This is **Chaos Stream Mod**, a Minecraft Fabric server mod for Minecraft 1.20.1
   schreiben im Thread `ChaosStream-IO` (mehrfache Writes derselben Datei werden zusammengefasst). `DataFiles.reader()`
   wartet auf ausstehende Writes derselben Datei; Server-Stop + JVM-Ende rufen `DataFiles.flush()`.
   Wer direkt nach dem Speichern per `File.exists()`/`Files.read*` prüft (Tests!), vorher `DataFiles.flush()`.
+- **Balancing als JSON (MP8)**: Zahlen für Wellen, Klassen, Türme, Kosten, Rezepte, Themen stehen in
+  `chaos-balance.json` (Server-Root, `config/BalanceConfig`), Standardwerte **nur** in
+  `src/main/resources/chaos-balance.default.json`; `/chaos reload`. Neue Balancing-Zahlen dort eintragen statt als
+  Java-Konstante. Ohne Registry-Zugriff (IDs sind Strings, Auflösung in `config/BalanceRegistry`). WaveManager und
+  NightDirector halten die Konfig je Nacht fest; Chat-Kosten (`!revive` usw.) liegen weiter im Visualizer.
+  Tooltip der Turm-Stufen (`describeBonus`) zeigt auf fremden Clients die Standardwerte.
 - **Tick-Profiler (MP1)**: `/chaos perf` (Ø/max ms pro Bereich, letzte 60 s; `/chaos perf reset`). Neue Tick-Aufrufe
   in `ChaosMod` mit `TickProfiler.run("Name", () -> ...)` umschließen; NPC-KI wird in `CustomWorkerEntity.tickMovement` gemessen.
 - **Balancing-Simulator (MP10)**: `./gradlew balancingSim -PsimArgs="--dir <Server-Ordner>"` (Paket `sim/`, Optionen in
@@ -354,7 +360,7 @@ Datei hält max. 100 Einträge / 10 Min, atomar geschrieben, liegt neben `pendin
 - Neue Commands: `commandId` aus `handleCommand` durchreichen und an jedem Abbruch-/Erfolgspfad melden.
 
 ### overlay-state.json (Mod -> OBS/Visualizer, MO1–MO3)
-`overlay/OverlayStateExporter` schreibt jede Sekunde (nur bei Änderung, atomar) in den Server-Root:
+`overlay/OverlayStateExporter` schreibt jede Sekunde (bei Änderung, sonst alle 5 s als Heartbeat; atomar) in den Server-Root:
 `version, timestamp, paused, chaos{level,multiplier,tier}, wave{number,max,phase,active,countdown_seconds,enabled},
 night{is_night,day,theme,warmup}, core{exists,hp,max,percent}, npcs{alive,dead,top[{rank,name,class,level,kills}]},
 events[{timestamp,type,icon,text}] (max 5, neuestes zuerst), night_summary{night,kills,npc_deaths,revives,mvp_*,
