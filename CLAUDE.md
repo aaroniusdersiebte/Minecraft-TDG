@@ -289,6 +289,19 @@ Twitch/YT Chat -> Streamerbot -> Visualizer (Commands + Punkte) -> chaos-command
 | `src/modules/MinecraftModule/ChaosDataCollector.js` | Sammelt Rohmetriken (viewers, chat_speed, subs, donations) + schreibt Live-`chaos_*` aus `global.chaosCounterModule.getState()` |
 | `config/modules/MinecraftModule.json` | Modul-Konfiguration (Pfade, Kosten, Klassen) |
 
+### WebSocket-Bridge (MP6, Paket `bridge/`)
+Hauptweg zwischen Mod und Visualizer; die Dateien unten bleiben als **Fallback** (Test-.bat, Streamerbot).
+- `ws://127.0.0.1:25580`, Konfig + Tokens in `chaos-bridge.json` (Server-Root, wird erzeugt, nicht im Git/Backup).
+  `token` = Vollzugriff (nie mit Origin-Header, also nie Browser), `overlay_token` = nur `overlay-state`
+  (steht als `ws{port,token}` in `overlay-state.json`, `stream-overlay.html` schaltet damit auf Push um).
+- Client → Mod: `auth`, `command` (braucht `command_id`, Antwort `ack`), `chaos_input`. Mod → Client:
+  `results | levelups | viewer_npcs | expeditions | overlay`, `data` = Inhalt der jeweiligen Datei.
+  Gepusht wird automatisch bei jedem `DataFiles.writeAsync` einer Austauschdatei (Tabelle `Bridge.CHANNELS`).
+- Beide Wege laufen durch `FileWatcher.dispatch` (Duplikat-Schutz per `command_id`, `chaos-commands-seen.json`);
+  darin nie auf den Server-Thread warten.
+- Visualizer-Client: `src/modules/MinecraftModule/BridgeClient.js` (ohne `ack` in 3 s → Command als Datei).
+- Status: `/chaos selftest` (Zeile „Bridge“).
+
 ### Chat-Commands (via Visualizer)
 | Command | Kosten | Beschreibung |
 |---------|--------|--------------|
@@ -392,6 +405,16 @@ chaos_start/end/delta,core_*,created_at,shown_until}|null`. `stream-overlay.html
 - **Backups (MS7):** `backups/backup-*.zip` (Welt + Root-JSONs), Session-Start + Dämmerung, 10 rollierend.
   `/chaos rollback <n>` merkt nur vor (`backups/restore-pending.json`); eingespielt im Fabric-`preLaunch`
   (`BackupRestorePreLaunch`), alter Stand → `backups/pre-rollback-*`.
+
+### Saisons (MG8, Paket `season/`)
+- Standard: Saison aus 7 Nächten (`season.*` in `chaos-balance.json`), `/chaos season [on|off|next|hall]`
+  (`off` = alter Endlosmodus). Stand + Ruhmeshalle: `<welt>/chaosstream/season.json` (`SeasonManager`/`SeasonState`).
+- Finale (letzte Nacht): Elite- und Boss-Welle unabhängig vom Chaos, keine Aufwärmnacht. Sieg = Boss-Welle gestartet
+  und Kern steht bei Tagesanbruch (ohne Boss-Welle wird das Finale wiederholt) → Stufe +1 (`chaos_per_difficulty` auf die Wellen), Abzeichen `✪` im Namensschild.
+- Reset (nach Sieg automatisch ab Tick 11000, nach Niederlage via `/chaos newvillage`): Ressourcen,
+  Base-Upgrades, NPC-Level/Stats; NPCs, Türme, Mauern, Spieler-Level bleiben. **Neue dauerhafte Fortschrittswerte
+  in `SeasonManager.beginNewSeason` mit zurücksetzen.** Start-Boni: `season.unlocks`.
+- `overlay-state.json` hat `season{enabled,number,night,nights,finale,difficulty,wins,played,result}`.
 
 ### Treue-Belohnung
 `ViewerLoyalty` zählt Streams pro Zuschauer in `viewer-loyalty.json` (neuer Stream nach 6h Pause; überlebt

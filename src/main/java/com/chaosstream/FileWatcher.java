@@ -1,5 +1,6 @@
 package com.chaosstream;
 
+import com.chaosstream.bridge.CommandDedupe;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
 import com.chaosstream.viewer.CommandResultManager;
@@ -26,6 +27,8 @@ public class FileWatcher {
     // Dateiname -> Zeitstempel der Verarbeitung (ms); abgelaufene Einträge werden beim Prüfen entfernt
     private final Map<String, Long> recentlyProcessed = new ConcurrentHashMap<>();
     private static final long RECENTLY_PROCESSED_TTL_MS = 5000; // 5 Sekunden
+
+    private final CommandDedupe dedupe = new CommandDedupe(new File("chaos-commands-seen.json"));
 
     public FileWatcher(ChaosManager chaosManager, SpawnHandler spawnHandler) {
         this.chaosManager = chaosManager;
@@ -61,6 +64,11 @@ public class FileWatcher {
         running.set(false);
         if (watcherThread != null) {
             watcherThread.interrupt();
+            try {
+                watcherThread.join(2000); // MP9: kein Command darf in den nächsten GameContext rutschen
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
         ChaosMod.LOGGER.info("File watcher stopped");
     }
@@ -240,29 +248,8 @@ public class FileWatcher {
                 return;
             }
 
-            String command = json.get("command").getAsString();
-            ChaosMod.LOGGER.debug("Processing command: {} from file: {}", command, file.getName());
-
-            // MS1/MS2/MS3: Klemmwerte, Pause-Puffer, Schutzschild, Cooldown
-            if (com.chaosstream.safety.StreamSafety.intercept(command, json)) {
-                file.delete();
-                return;
-            }
-
-            // Process the command
-            NightLogSummary.countCommand();
-            try {
-                handleCommand(command, json);
-            } catch (Exception e) {
-                // MZ1: Zuschauer bekommt Rückmeldung + Erstattung statt Funkstille
-                if (json.has("command_id") && !json.get("command_id").isJsonNull()) {
-                    String viewer = json.has("viewer_name") && !json.get("viewer_name").isJsonNull()
-                            ? json.get("viewer_name").getAsString() : null;
-                    CommandResultManager.getInstance().fail(json.get("command_id").getAsString(), command, viewer,
-                        "internal_error", "Befehl konnte nicht ausgefuehrt werden.");
-                }
-                throw e;
-            }
+            ChaosMod.LOGGER.debug("Processing command file: {}", file.getName());
+            dispatch(json);
 
             // Delete the processed file
             if (file.delete()) {
@@ -272,6 +259,42 @@ public class FileWatcher {
             ChaosMod.LOGGER.error("Error processing command file: {}", file.getName(), e);
             // Verschiebe fehlerhafte Dateien in error/ statt zu löschen
             moveToErrorDir(file);
+        }
+    }
+
+    /**
+     * Gemeinsamer Weg für Commands aus Datei und WebSocket-Bridge (MP6): Duplikat-Schutz,
+     * Stream-Sicherheit, Ausführung. Synchronisiert, damit beide Quellen nie parallel laufen;
+     * darf deshalb nie auf den Server-Thread warten.
+     *
+     * @param json Command-JSON mit Feld "command"
+     */
+    public synchronized void dispatch(JsonObject json) {
+        String command = json.get("command").getAsString();
+        String commandId = json.has("command_id") && !json.get("command_id").isJsonNull()
+                ? json.get("command_id").getAsString() : null;
+        if (commandId != null && !dedupe.markIfNew(commandId, System.currentTimeMillis())) {
+            ChaosMod.LOGGER.debug("Command {} ({}) schon ausgeführt", command, commandId);
+            return;
+        }
+
+        // MS1/MS2/MS3: Klemmwerte, Pause-Puffer, Schutzschild, Cooldown
+        if (com.chaosstream.safety.StreamSafety.intercept(command, json)) {
+            return;
+        }
+
+        NightLogSummary.countCommand();
+        try {
+            handleCommand(command, json);
+        } catch (Exception e) {
+            // MZ1: Zuschauer bekommt Rückmeldung + Erstattung statt Funkstille
+            if (commandId != null) {
+                String viewer = json.has("viewer_name") && !json.get("viewer_name").isJsonNull()
+                        ? json.get("viewer_name").getAsString() : null;
+                CommandResultManager.getInstance().fail(commandId, command, viewer,
+                    "internal_error", "Befehl konnte nicht ausgefuehrt werden.");
+            }
+            throw e;
         }
     }
 
@@ -324,6 +347,32 @@ public class FileWatcher {
     public void replayCommand(String command, JsonObject data) {
         NightLogSummary.countCommand();
         handleCommand(command, data);
+    }
+
+    /**
+     * MG9: Stimmen zur Kartenwahl. Sammelform {@code {round_id, votes:{zuschauer:1-3}}} (Visualizer,
+     * Stimmen alter Runden verfallen) oder einzeln {@code {viewer_name, choice}}.
+     */
+    private void handleCardVote(JsonObject data, String commandId) {
+        var cards = com.chaosstream.cards.UpgradeCardManager.getInstance();
+        int counted = 0;
+        boolean current = !data.has("round_id") || data.get("round_id").getAsLong() == cards.getRoundId();
+        if (current && data.has("votes") && data.get("votes").isJsonObject()) {
+            for (var entry : data.getAsJsonObject("votes").entrySet()) {
+                if (entry.getValue().isJsonPrimitive() && entry.getValue().getAsJsonPrimitive().isNumber()
+                        && cards.vote(entry.getKey(), entry.getValue().getAsInt())) {
+                    counted++;
+                }
+            }
+        } else if (current && data.has("viewer_name") && data.has("choice")) {
+            if (cards.vote(data.get("viewer_name").getAsString(), data.get("choice").getAsInt())) counted++;
+        }
+        CommandResultManager results = CommandResultManager.getInstance();
+        if (counted > 0) {
+            results.success(commandId, "card_vote", null, counted + " Stimme(n) gezählt.");
+        } else {
+            results.fail(commandId, "card_vote", null, "no_vote_open", "Gerade läuft keine passende Kartenwahl.");
+        }
     }
 
     private void handleCommand(String command, JsonObject data) {
@@ -417,6 +466,10 @@ public class FileWatcher {
                 } else {
                     ChaosMod.LOGGER.warn("change_class command missing viewer_name or new_class!");
                 }
+                break;
+
+            case "card_vote": // MG9
+                handleCardVote(data, commandId);
                 break;
 
             case "levelup_choice":

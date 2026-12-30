@@ -6,6 +6,7 @@ import com.chaosstream.ChaosSettingsManager;
 import com.chaosstream.NightDirector;
 import com.chaosstream.VillageManager;
 import com.chaosstream.WaveManager;
+import com.chaosstream.bridge.Bridge;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
 import com.chaosstream.util.DataFiles;
@@ -71,6 +72,9 @@ public final class OverlayStateExporter {
         JsonObject root = new JsonObject();
         root.addProperty("version", FORMAT_VERSION);
         root.addProperty("paused", ChaosSettingsManager.getInstance().isPaused());
+        // MP6: Nur-Lese-Zugang, damit das Overlay auf Push umschalten kann
+        JsonObject ws = Bridge.overlayAccess();
+        if (ws != null) root.add("ws", ws);
 
         // ===== Chaos =====
         ChaosManager chaosManager = ChaosMod.getChaosManager();
@@ -105,6 +109,9 @@ public final class OverlayStateExporter {
             ? director.getCurrentTheme().getDisplayName() : null);
         night.addProperty("warmup", isNight && director.isWarmupTonight());
         root.add("night", night);
+
+        root.add("season", com.chaosstream.season.SeasonManager.getInstance().toOverlayJson()); // MG8
+        root.add("cards", com.chaosstream.cards.UpgradeCardManager.getInstance().toJson()); // MG9
 
         // ===== Dorfkern =====
         JsonObject core = new JsonObject();
@@ -155,5 +162,11 @@ public final class OverlayStateExporter {
         JsonObject summary = NightSummary.getLastSummary();
         root.add("night_summary", summary != null ? summary.deepCopy() : null);
         return root;
+    }
+
+    /** MP9: Zustand des letzten Serverlaufs verwerfen. */
+    public static void reset() {
+        lastWritten = null;
+        lastWriteMs = 0;
     }
 }

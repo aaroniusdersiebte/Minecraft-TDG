@@ -24,4 +24,7 @@ run/
 mods/
 # Backups / Windows-Downloadmarker
 *.bak
+# Bridge-Tokens (MP6)
+chaos-bridge.json
+chaos-commands-seen.json
 *Zone.Identifier

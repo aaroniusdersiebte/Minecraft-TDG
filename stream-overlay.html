@@ -332,6 +332,29 @@
             animation: pulse 1s infinite; display: none;
         }
 
+        /* Upgrade-Karten (MG9) */
+        .cards-panel {
+            background: linear-gradient(135deg, rgba(0, 0, 0, 0.9), rgba(45, 30, 10, 0.9));
+            border: 2px solid rgba(255, 152, 0, 0.8);
+            border-radius: 15px;
+            padding: 16px 20px;
+            margin-bottom: 15px;
+            display: none;
+        }
+        .cards-panel.visible { display: block; }
+        .cards-title { text-align: center; font-size: 18px; font-weight: bold; color: #FFB74D; margin-bottom: 8px; }
+        .card-option {
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            padding: 8px 10px;
+            margin-top: 6px;
+        }
+        .card-option.winner { border-color: #FFC107; box-shadow: 0 0 14px rgba(255, 193, 7, 0.7); }
+        .card-head { display: flex; justify-content: space-between; font-weight: bold; font-size: 16px; }
+        .card-bonus { color: #9CCC65; font-size: 13px; }
+        .card-malus { color: #EF5350; font-size: 13px; }
+        .cards-active { font-size: 13px; color: #FFB74D; margin-top: 8px; }
+
         /* Class Colors */
         .class-warrior { color: #FF5722; }
         .class-archer { color: #4CAF50; }
@@ -351,6 +374,13 @@
             <div class="summary-row"><span>Gefallen / Wiederbelebt</span><span id="sumDeaths">0 / 0</span></div>
             <div class="summary-row"><span>Chaos</span><span id="sumChaos">0</span></div>
             <div class="summary-mvp" id="sumMvp"></div>
+        </div>
+
+        <!-- Upgrade-Karten (MG9) -->
+        <div class="cards-panel" id="cardsPanel">
+            <div class="cards-title" id="cardsTitle"></div>
+            <div id="cardsOptions"></div>
+            <div class="cards-active" id="cardsActive"></div>
         </div>
 
         <div class="stats-panel">
@@ -422,6 +452,34 @@
             document.getElementById('connectionStatus').classList.toggle('disconnected', !ok);
         }
 
+        // MP6: Push über die lokale Bridge. Zugang (nur Lesen) steht in overlay-state.json;
+        // ohne Verbindung wird weiter die Datei gelesen.
+        let socket = null;
+        let socketLive = false;
+        let pushedState = null;
+
+        function connectBridge(access) {
+            if (socket || !access || !window.WebSocket) return;
+            const ws = socket = new WebSocket('ws://127.0.0.1:' + access.port);
+            ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token: access.token }));
+            ws.onmessage = (event) => {
+                const message = JSON.parse(event.data);
+                if (message.type !== 'overlay') return;
+                socketLive = true;
+                pushedState = message.data;
+                setConnection(true);
+                render(pushedState);
+            };
+            // Neuer Versuch beim nächsten Datei-Poll
+            ws.onclose = () => { socket = null; socketLive = false; };
+        }
+
+        function tick() {
+            // Bei Push nur neu zeichnen (Bilanz-Karte läuft zeitgesteuert ab)
+            if (socketLive) render(pushedState);
+            else updateOverlay();
+        }
+
         // XMLHttpRequest statt fetch → funktioniert auch über file:// (OBS lokale Datei)
         function updateOverlay() {
             const xhr = new XMLHttpRequest();
@@ -432,6 +490,7 @@
                     const data = JSON.parse(xhr.responseText);
                     setConnection(Date.now() - (data.timestamp || 0) < CONFIG.staleAfterMs);
                     render(data);
+                    connectBridge(data.ws);
                 } catch (error) {
                     console.error('overlay-state.json nicht lesbar:', error);
                     setConnection(false);
@@ -445,7 +504,7 @@
         function render(d) {
             document.getElementById('pausedBadge').style.display = d.paused ? 'block' : 'none';
             updateChaos(d.chaos || {});
-            updateDay(d.night || {});
+            updateDay(d.night || {}, d.season || {});
             updateWave(d.wave || {});
             const npcs = d.npcs || {};
             document.getElementById('npcValue').innerHTML =
@@ -455,6 +514,7 @@
             updateLeaderboard(npcs.top || []);
             updateTicker(d.events || []);
             updateSummary(d.night_summary);
+            updateCards(d.cards || {});
         }
 
         function updateChaos(chaos) {
@@ -468,10 +528,16 @@
                 `${chaos.tier || 1} · ${(chaos.multiplier || 1).toFixed(1)}x`;
         }
 
-        function updateDay(night) {
+        function updateDay(night, season) {
             document.getElementById('dayIcon').textContent = night.is_night ? '🌙' : '☀';
             document.getElementById('dayLabel').textContent = night.is_night ? 'Nacht' : 'Tag';
             let text = String(night.day || 0);
+            if (season.enabled) {
+                document.getElementById('dayLabel').textContent = season.finale ? 'FINALE'
+                    : `Saison ${season.number} · ${night.is_night ? 'Nacht' : 'Tag'}`;
+                text = `${season.night}/${season.nights}`;
+                if (season.result === 'won') text = '🏆';
+            }
             if (night.is_night && night.theme && night.theme !== 'Normale Nacht') {
                 text += `<span class="sub-value">${escapeHtml(night.theme)}</span>`;
             } else if (night.warmup) {
@@ -586,6 +652,23 @@
             card.classList.add('visible');
         }
 
+        function updateCards(cards) {
+            const voting = cards.open || cards.show_result;
+            const options = voting ? (cards.options || []) : [];
+            const active = (cards.active || []).map(a => `${a.title} x${a.count}`).join(' · ');
+            document.getElementById('cardsPanel').classList.toggle('visible', options.length > 0 || active !== '');
+            document.getElementById('cardsTitle').textContent = cards.open
+                ? `🃏 !karte 1 · 2 · 3 — ${cards.paused ? 'Pause' : cards.remaining_seconds + 's'}`
+                : cards.show_result ? '🃏 Gewählt!' : '🃏 Aktive Karten';
+            document.getElementById('cardsOptions').innerHTML = options.map(o => `
+                <div class="card-option${o.winner ? ' winner' : ''}">
+                    <div class="card-head"><span>${Number(o.choice)}. ${escapeHtml(o.title)}</span><span>${Number(o.votes)}</span></div>
+                    <div class="card-bonus">${escapeHtml(o.bonus)}</div>
+                    <div class="card-malus">${escapeHtml(o.malus)}</div>
+                </div>`).join('');
+            document.getElementById('cardsActive').textContent = active;
+        }
+
         function getRankEmoji(rank) {
             return ({ 1: '🥇', 2: '🥈', 3: '🥉' })[rank] || `#${rank}`;
         }
@@ -595,7 +678,7 @@
             return String(text).replace(/[&<>"']/g, m => map[m]);
         }
 
-        setInterval(updateOverlay, CONFIG.updateInterval);
+        setInterval(tick, CONFIG.updateInterval);
         updateOverlay();
     </script>
 </body>

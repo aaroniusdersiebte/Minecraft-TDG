@@ -37,27 +37,6 @@ public class ChaosMod implements ModInitializer {
     // Server-Referenz für globalen Zugriff
     private static MinecraftServer server;
 
-    private static ChaosManager chaosManager;
-    private static VillageManager villageManager;
-    private static FileWatcher fileWatcher;
-    private static SpawnHandler spawnHandler;
-    private static TowerManager towerManager;
-    private static TowerAttackLogic towerAttackLogic;
-    private static WatchtowerManager watchtowerManager;
-    private static StatsManager statsManager;
-    private static ScoreboardManager scoreboardManager;
-    private static WallBlueprintManager wallBlueprintManager;
-    private static GravestoneManager gravestoneManager;
-    private static BaseUpgradeManager baseUpgradeManager;
-
-    // Neue Economy-Manager
-    private static NPCManager npcManager;
-    private static ResourceManager resourceManager;
-    private static RevivalManager revivalManager;
-    private static WorkplaceManager workplaceManager;
-    private static DayNightManager dayNightManager;
-    private static ClassChangeManager classChangeManager;
-
     @Override
     public void onInitialize() {
         LOGGER.info("Chaos Stream Mod initializing...");
@@ -74,62 +53,28 @@ public class ChaosMod implements ModInitializer {
             com.chaosstream.config.BalanceRegistry.validate(BalanceConfig.get())
                 .forEach(warning -> LOGGER.warn("Balancing: {}", warning)));
 
-        // Initialize managers
-        chaosManager = new ChaosManager();
-        villageManager = new VillageManager();
-        spawnHandler = new SpawnHandler();
-        fileWatcher = new FileWatcher(chaosManager, spawnHandler);
-        towerManager = new TowerManager();
-        towerAttackLogic = new TowerAttackLogic(towerManager);
-        watchtowerManager = new WatchtowerManager();
-        statsManager = StatsManager.getInstance(); // Singleton
-        scoreboardManager = new ScoreboardManager();
-        wallBlueprintManager = WallBlueprintManager.getInstance();
-        gravestoneManager = GravestoneManager.getInstance();
-
-        // Initialize Player-Level-System
-        PlayerStatsManager.getInstance().init();
-
-        // Initialize Base-Upgrade-System
-        baseUpgradeManager = BaseUpgradeManager.getInstance();
-        baseUpgradeManager.syncVillageManagerBonus();
-
-        // Initialize Economy-Systeme
-        npcManager = NPCManager.getInstance();
-        resourceManager = ResourceManager.getInstance();
-        revivalManager = RevivalManager.getInstance();
-        workplaceManager = WorkplaceManager.getInstance();
-        dayNightManager = new DayNightManager();
-        classChangeManager = ClassChangeManager.getInstance();
-
         // Register tower placement handler
-        TowerPlacementHandler placementHandler = new TowerPlacementHandler(towerManager, villageManager);
-        placementHandler.register();
+        new TowerPlacementHandler().register();
 
         // Register watchtower placement handler
-        WatchtowerPlacementHandler watchtowerPlacementHandler =
-            new WatchtowerPlacementHandler(watchtowerManager, towerManager, villageManager);
-        watchtowerPlacementHandler.register();
+        new WatchtowerPlacementHandler().register();
 
         // Register commands
         CommandRegistrationCallback.EVENT.register(CommandHandler::register);
         // MS1–MS7 Stream-Sicherheit: Pause-Puffer, Klemmwerte, Schutzschild, Not-Aus, Selbsttest, Backups
-        com.chaosstream.safety.StreamSafety.init(fileWatcher::replayCommand);
+        com.chaosstream.safety.StreamSafety.init((command, data) -> getFileWatcher().replayCommand(command, data));
 
         // Register server lifecycle events
-        // Initialisiere Settings + Speed-System beim Mod-Start
-        ChaosSettingsManager.getInstance();
-        TickRateManager.getInstance().setEnabled(ChaosSettingsManager.getInstance().isSpeedModeEnabled());
+        // MP9: je Serverlauf ein frischer GameContext (nach dem Balancing-Listener oben)
+        ServerLifecycleEvents.SERVER_STARTING.register(starting -> startContext());
 
         ServerLifecycleEvents.SERVER_STARTED.register(serverInstance -> {
             LOGGER.info("Server started - Starting file watcher...");
             server = serverInstance;  // Speichere Server-Referenz für globalen Zugriff
 
-            // WICHTIG: Reset Singletons für Server-Neustart (lädt NPCs neu aus Datei)
-            NPCManager.resetInstance();
-            npcManager = NPCManager.getInstance();
-
-            fileWatcher.start();
+            getFileWatcher().start();
+            // MP6: WebSocket-Bridge (Dateibrücke bleibt als Fallback aktiv)
+            com.chaosstream.bridge.Bridge.start(new java.io.File("."), getFileWatcher()::dispatch);
 
             // Initialisiere Glowing-Teams für Rüstungs-Effekte
             com.chaosstream.util.GlowingTeamManager.getInstance().initializeTeams(server);
@@ -137,7 +82,7 @@ public class ChaosMod implements ModInitializer {
             // Cleanup: Entferne verwaiste Worker-Entities
             ServerWorld overworld = server.getOverworld();
             if (overworld != null) {
-                npcManager.cleanupOrphanedWorkers(overworld);
+                getNPCManager().cleanupOrphanedWorkers(overworld);
             }
 
             // Cleanup: Entferne alte Follower-Zuweisungen und BossBars
@@ -149,12 +94,14 @@ public class ChaosMod implements ModInitializer {
 
         ServerLifecycleEvents.SERVER_STOPPING.register(stoppingServer -> {
             LOGGER.info("Server stopping - Stopping file watcher...");
-            fileWatcher.stop();
+            com.chaosstream.bridge.Bridge.stopAccepting();
+            getFileWatcher().stop();
             saveAll("Server-Stop");
             DataFiles.flush(); // MP2: ausstehende Writes vor dem Despawn auf die Platte
+            com.chaosstream.bridge.Bridge.stop();
 
             // CLEANUP: Entferne alle Entities und BossBars für sauberen Neustart
-            npcManager.despawnAllWorkers(stoppingServer);
+            getNPCManager().despawnAllWorkers(stoppingServer);
             com.chaosstream.npc.FollowerManager.getInstance().removeAllBossBars(stoppingServer);
 
             // Server-Referenz zurücksetzen
@@ -162,7 +109,10 @@ public class ChaosMod implements ModInitializer {
         });
 
         // MP2: Saves aus dem Despawn-Cleanup ebenfalls abschließen (Welt-Neustart im Singleplayer)
-        ServerLifecycleEvents.SERVER_STOPPED.register(stoppedServer -> DataFiles.flush());
+        ServerLifecycleEvents.SERVER_STOPPED.register(stoppedServer -> {
+            DataFiles.flush();
+            GameContext.reset();
+        });
 
         // Player-Join: Attribute wiederherstellen + Stats an Client senden
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register((handler, sender, joinServer) -> {
@@ -173,7 +123,7 @@ public class ChaosMod implements ModInitializer {
                 NetworkHandler.sendPlayerStatsToClient(joinPlayer);
 
                 // Base-Upgrade: Buffs wiederherstellen + aktuellen Status senden
-                baseUpgradeManager.applyGeneralBuffsToEntity(joinPlayer);
+                getBaseUpgradeManager().applyGeneralBuffsToEntity(joinPlayer);
                 NetworkHandler.sendBaseUpgradeDataToAllClients(joinServer);
             });
         });
@@ -183,7 +133,7 @@ public class ChaosMod implements ModInitializer {
             LOGGER.info("Player disconnected: {} - Performing Full Cleanup...", handler.player.getName().getString());
             
             // 1. Speichere aktuellen Stand (Safety)
-            npcManager.saveNPCs();
+            getNPCManager().saveNPCs();
             
             // 2. Entferne Follower-Zuweisungen (Legacy cleanup)
             com.chaosstream.npc.FollowerManager.getInstance().onPlayerDisconnect(handler.player.getUuid());
@@ -192,7 +142,7 @@ public class ChaosMod implements ModInitializer {
             com.chaosstream.npc.FollowerManager.getInstance().removeAllBossBars(disconnectServer);
             
             // 4. Despawn ALL Workers (Clean Slate für nächsten Stream/Session)
-            npcManager.despawnAllWorkers(disconnectServer);
+            getNPCManager().despawnAllWorkers(disconnectServer);
         });
 
         // MP1: Vanilla-Weltticks messen (enthält Entity-Ticks inkl. NPC-KI, Mobs, Chunks)
@@ -211,20 +161,21 @@ public class ChaosMod implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(tickServer -> {
             final int ticks = tickServer.getTicks();
             TickProfiler.run("Autosave", () -> autosaveTick(tickServer)); // MB2: zentraler Autosave
-            TickProfiler.run("Wellen/Spawns", () -> spawnHandler.onServerTick(tickServer, chaosManager));
+            TickProfiler.run("Wellen/Spawns", () -> getSpawnHandler().onServerTick(tickServer, getChaosManager()));
             TickProfiler.run("Gegner-KI", () -> com.chaosstream.enemy.WaveTactics.tick(tickServer)); // Rollen/Sammeln/Anti-Stuck
 
             // Process tower attacks and player door handling for all worlds
             TickProfiler.run("Türme + Türen", () -> tickServer.getWorlds().forEach(world -> {
-                towerAttackLogic.tick(world);
+                getTowerAttackLogic().tick(world);
                 PlayerDoorHandler.onServerTick(world); // Auto-open iron doors for players
             }));
 
             // Economy-System Ticks
-            TickProfiler.run("Tag/Nacht", () -> dayNightManager.tick(tickServer));           // Tag/Nacht-Wechsel
+            TickProfiler.run("Saison", () -> com.chaosstream.season.SeasonManager.getInstance().tick(tickServer)); // MG8, vor dem Chaos-Check
+            TickProfiler.run("Tag/Nacht", () -> getDayNightManager().tick(tickServer));           // Tag/Nacht-Wechsel
             TickProfiler.run("Nacht-Regie", () -> NightDirector.getInstance().tick(tickServer)); // MG1/2/3/6/7
-            TickProfiler.run("Economy", () -> resourceManager.tick(tickServer));           // Produktions-Ketten
-            TickProfiler.run("Revival", () -> revivalManager.tick(tickServer));            // Revival-System
+            TickProfiler.run("Economy", () -> getResourceManager().tick(tickServer));           // Produktions-Ketten
+            TickProfiler.run("Revival", () -> getRevivalManager().tick(tickServer));            // Revival-System
 
             // Viewer-Event-System Tick (verzögerte Events)
             TickProfiler.run("Viewer-Events", () -> {
@@ -267,7 +218,11 @@ public class ChaosMod implements ModInitializer {
             }
 
             // Update scoreboard
-            TickProfiler.run("Scoreboard", () -> scoreboardManager.tick(tickServer));
+            if (ticks % 20 == 0) {
+                TickProfiler.run("Upgrade-Karten", () -> com.chaosstream.cards.UpgradeCardManager.getInstance().tick(tickServer)); // MG9
+            }
+
+            TickProfiler.run("Scoreboard", () -> getScoreboardManager().tick(tickServer));
 
             // NPC Partikel-Effekte
             TickProfiler.run("Partikel", () -> com.chaosstream.util.ParticleEffectManager.getInstance().tick(tickServer));
@@ -276,11 +231,11 @@ public class ChaosMod implements ModInitializer {
             TickProfiler.run("Spieler-Stats", () -> PlayerStatsManager.getInstance().tick(tickServer));
 
             // Base-Upgrade-System Tick (Mauer-Regen + Pending-Cleanup)
-            TickProfiler.run("Base-Upgrades", () -> baseUpgradeManager.tick(tickServer));
+            TickProfiler.run("Base-Upgrades", () -> getBaseUpgradeManager().tick(tickServer));
 
             // Grabsteine nachholen, sobald ein Village-Core existiert (alle 10s)
             if (ticks % 200 == 0) {
-                TickProfiler.run("Grabsteine", () -> gravestoneManager.flushPendingIfAny(tickServer));
+                TickProfiler.run("Grabsteine", () -> getGravestoneManager().flushPendingIfAny(tickServer));
             }
 
             // Expeditions-System: fällige Expeditionen auflösen (alle 1s, timestamp-basiert)
@@ -296,7 +251,7 @@ public class ChaosMod implements ModInitializer {
             }
 
             // Export stats for OBS
-            TickProfiler.run("Export Stats (OBS)", () -> statsManager.exportStatsToJson(tickServer));
+            TickProfiler.run("Export Stats (OBS)", () -> getStatsManager().exportStatsToJson(tickServer));
 
             // MO1: einheitlicher Overlay-Export (overlay-state.json, 1x/s) + MO2 Ticker-Actionbar
             TickProfiler.run("Overlay", () -> {
@@ -325,16 +280,16 @@ public class ChaosMod implements ModInitializer {
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
             // NPC-Tod
             if (entity instanceof com.chaosstream.npc.entity.CustomWorkerEntity worker) {
-                WorkerNPC npc = npcManager.getWorkerByEntityUUID(worker.getUuid());
+                WorkerNPC npc = getNPCManager().getWorkerByEntityUUID(worker.getUuid());
                 if (npc != null) {
-                    npcManager.onNPCDeath(worker.getUuid(), (ServerWorld) worker.getWorld());
+                    getNPCManager().onNPCDeath(worker.getUuid(), (ServerWorld) worker.getWorld());
                 }
             }
 
             // NPC erledigt den Boss → Kamera-Moment
             if (com.chaosstream.boss.BossFightManager.getInstance().isActiveBoss(entity.getUuid())
                 && damageSource.getAttacker() instanceof com.chaosstream.npc.entity.CustomWorkerEntity slayer) {
-                WorkerNPC npc = npcManager.getWorkerByEntityUUID(slayer.getUuid());
+                WorkerNPC npc = getNPCManager().getWorkerByEntityUUID(slayer.getUuid());
                 if (npc != null) {
                     com.chaosstream.util.CameraMoment.bossKill(slayer, npc.getViewerName(), entity.getName().getString());
                 }
@@ -393,20 +348,22 @@ public class ChaosMod implements ModInitializer {
     public static void saveAll(String reason) {
         long start = System.currentTimeMillis();
         try {
-            chaosManager.save();
-            villageManager.save();
-            towerManager.save();
-            watchtowerManager.save();
-            wallBlueprintManager.save();
-            gravestoneManager.save();
-            baseUpgradeManager.save();
+            getChaosManager().save();
+            getVillageManager().save();
+            getTowerManager().save();
+            getWatchtowerManager().save();
+            getWallBlueprintManager().save();
+            getGravestoneManager().save();
+            getBaseUpgradeManager().save();
+            com.chaosstream.season.SeasonManager.getInstance().save();
+            com.chaosstream.cards.UpgradeCardManager.getInstance().save();
 
             // Economy-/NPC-Daten
-            npcManager.saveNPCs();
-            resourceManager.saveResources();
-            revivalManager.saveQueue();
-            workplaceManager.saveWorkplaces();
-            classChangeManager.saveCooldowns();
+            getNPCManager().saveNPCs();
+            getResourceManager().saveResources();
+            getRevivalManager().saveQueue();
+            getWorkplaceManager().saveWorkplaces();
+            ClassChangeManager.getInstance().saveCooldowns();
             PlayerStatsManager.getInstance().saveStats();
             com.chaosstream.npc.expedition.ExpeditionManager.getInstance().saveExpeditions();
         } catch (Exception e) {
@@ -453,64 +410,136 @@ public class ChaosMod implements ModInitializer {
         }
     }
 
+    /**
+     * MP9: verwirft den alten GameContext und lädt alle Manager in fester Reihenfolge
+     * (Abhängigkeiten zuerst). Läuft in SERVER_STARTING, also noch ohne Welten.
+     */
+    private static void startContext() {
+        GameContext.reset();
+        resetStaticState();
+
+        getChaosManager();
+        getVillageManager();
+        // MG9: Karten-Effekte vor allem, was die Kern-HP kappen könnte
+        com.chaosstream.cards.UpgradeCardManager.getInstance();
+        // MG8: Core-HP-Bonus ebenfalls vor dem Base-Upgrade-Sync, der die HP kappt
+        com.chaosstream.season.SeasonManager.getInstance().onServerStart();
+        getSpawnHandler();
+        getFileWatcher();
+        getTowerAttackLogic();
+        getWatchtowerManager();
+        getStatsManager();
+        getScoreboardManager();
+        getWallBlueprintManager();
+        getGravestoneManager();
+
+        // Player-Level-System + Base-Upgrade-System
+        PlayerStatsManager.getInstance().init();
+        getBaseUpgradeManager().syncVillageManagerBonus();
+
+        // Economy-Systeme
+        getNPCManager();
+        getResourceManager();
+        getRevivalManager();
+        getWorkplaceManager();
+        getDayNightManager();
+        ClassChangeManager.getInstance();
+
+        TickRateManager.getInstance().setEnabled(ChaosSettingsManager.getInstance().isSpeedModeEnabled());
+    }
+
+    /** Statische Zustände außerhalb des GameContext; neue hier eintragen. */
+    private static void resetStaticState() {
+        autosaveCounter = 0;
+        lastWavePhase = "INACTIVE";
+        lastDay = -1;
+        com.chaosstream.cards.CardEffects.reset();
+        NightLogSummary.reset();
+        PlayerDoorHandler.reset();
+        com.chaosstream.combat.AlchemistBuffSystem.reset();
+        com.chaosstream.enemy.WaveTactics.reset();
+        com.chaosstream.npc.HostileCache.reset();
+        com.chaosstream.npc.ViewerLoyalty.reset();
+        com.chaosstream.npc.ViewerNpcExporter.reset();
+        com.chaosstream.npc.goals.CombatGoals.reset();
+        com.chaosstream.overlay.EventTicker.reset();
+        com.chaosstream.overlay.NightSummary.reset();
+        com.chaosstream.overlay.OverlayStateExporter.reset();
+        com.chaosstream.safety.PauseController.reset();
+        com.chaosstream.safety.StreamSafety.reset();
+        com.chaosstream.util.CameraMoment.reset();
+    }
+
     public static ChaosManager getChaosManager() {
-        return chaosManager;
+        return GameContext.get(ChaosManager.class, ChaosManager::new);
     }
 
     public static VillageManager getVillageManager() {
-        return villageManager;
+        return GameContext.get(VillageManager.class, VillageManager::new);
     }
 
     public static SpawnHandler getSpawnHandler() {
-        return spawnHandler;
-    }
-
-    public static WallBlueprintManager getWallBlueprintManager() {
-        return wallBlueprintManager;
-    }
-
-    public static GravestoneManager getGravestoneManager() {
-        return gravestoneManager;
-    }
-
-    public static BaseUpgradeManager getBaseUpgradeManager() {
-        return baseUpgradeManager;
+        return GameContext.get(SpawnHandler.class, SpawnHandler::new);
     }
 
     public static TowerManager getTowerManager() {
-        return towerManager;
+        return GameContext.get(TowerManager.class, TowerManager::new);
     }
 
     public static WatchtowerManager getWatchtowerManager() {
-        return watchtowerManager;
-    }
-
-    public static StatsManager getStatsManager() {
-        return statsManager;
+        return GameContext.get(WatchtowerManager.class, WatchtowerManager::new);
     }
 
     public static ScoreboardManager getScoreboardManager() {
-        return scoreboardManager;
+        return GameContext.get(ScoreboardManager.class, ScoreboardManager::new);
     }
 
-    public static WaveManager getWaveManager() {
-        return spawnHandler != null ? spawnHandler.getWaveManager() : null;
+    public static DayNightManager getDayNightManager() {
+        return GameContext.get(DayNightManager.class, DayNightManager::new);
+    }
+
+    public static TowerAttackLogic getTowerAttackLogic() {
+        return GameContext.get(TowerAttackLogic.class, () -> new TowerAttackLogic(getTowerManager()));
+    }
+
+    public static FileWatcher getFileWatcher() {
+        return GameContext.get(FileWatcher.class, () -> new FileWatcher(getChaosManager(), getSpawnHandler()));
+    }
+
+    public static WallBlueprintManager getWallBlueprintManager() {
+        return WallBlueprintManager.getInstance();
+    }
+
+    public static GravestoneManager getGravestoneManager() {
+        return GravestoneManager.getInstance();
+    }
+
+    public static BaseUpgradeManager getBaseUpgradeManager() {
+        return BaseUpgradeManager.getInstance();
+    }
+
+    public static StatsManager getStatsManager() {
+        return StatsManager.getInstance();
     }
 
     public static NPCManager getNPCManager() {
-        return npcManager;
+        return NPCManager.getInstance();
     }
 
     public static ResourceManager getResourceManager() {
-        return resourceManager;
+        return ResourceManager.getInstance();
     }
 
     public static RevivalManager getRevivalManager() {
-        return revivalManager;
+        return RevivalManager.getInstance();
     }
 
     public static WorkplaceManager getWorkplaceManager() {
-        return workplaceManager;
+        return WorkplaceManager.getInstance();
+    }
+
+    public static WaveManager getWaveManager() {
+        return getSpawnHandler().getWaveManager();
     }
 
     /**

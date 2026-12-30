@@ -1,6 +1,7 @@
 package com.chaosstream.safety;
 
 import com.chaosstream.ChaosMod;
+import com.chaosstream.bridge.Bridge;
 import com.chaosstream.ChaosSettingsManager;
 import com.chaosstream.util.DataFiles;
 import com.google.gson.JsonParser;
@@ -59,6 +60,12 @@ public final class SelfTest {
         } else {
             checks.add(new Check(Level.OK, "Visualizer", "chaos-input.json " + age + " s alt"));
         }
+
+        // WebSocket-Bridge (MP6) – ohne sie läuft die Dateibrücke weiter
+        int port = Bridge.port();
+        checks.add(port < 0
+            ? new Check(Level.WARN, "Bridge", "aus oder Port belegt - nur Dateibrücke")
+            : new Check(Level.OK, "Bridge", "Port " + port + ", " + Bridge.fullClients() + " Visualizer verbunden"));
 
         // 3) Village Core
         var village = ChaosMod.getVillageManager();

@@ -1,5 +1,6 @@
 package com.chaosstream;
 
+import com.chaosstream.bridge.Bridge;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
@@ -24,15 +25,11 @@ public class StreamStatsReader {
     // Maximales Alter der Stats in Millisekunden (5 Minuten)
     private static final long MAX_STATS_AGE_MS = 5 * 60 * 1000;
 
-    private static StreamStatsReader instance;
 
     private StreamStatsReader() {}
 
     public static StreamStatsReader getInstance() {
-        if (instance == null) {
-            instance = new StreamStatsReader();
-        }
-        return instance;
+        return GameContext.get(StreamStatsReader.class, StreamStatsReader::new);
     }
 
     /**
@@ -113,12 +110,21 @@ public class StreamStatsReader {
     public StreamStats readChaosInputStats() {
         File file = new File(CHAOS_INPUT_FILE);
 
-        if (!file.exists()) {
+        // MP6: per Bridge gepushter Stand, wenn er neuer ist als die Datei
+        JsonObject pushed = Bridge.chaosInput();
+        boolean usePush = pushed != null && (!file.exists() || Bridge.chaosInputAt() >= file.lastModified());
+
+        if (!usePush && !file.exists()) {
             return null;
         }
 
-        try (FileReader reader = new FileReader(file)) {
-            JsonObject root = GSON.fromJson(reader, JsonObject.class);
+        try {
+            JsonObject root = pushed;
+            if (!usePush) {
+                try (FileReader reader = new FileReader(file)) {
+                    root = GSON.fromJson(reader, JsonObject.class);
+                }
+            }
 
             if (root == null) {
                 LOGGER.warn("chaos-input.json ist leer oder ungueltig");

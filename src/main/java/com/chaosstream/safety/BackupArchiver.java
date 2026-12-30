@@ -78,6 +78,8 @@ public final class BackupArchiver {
             try (DirectoryStream<Path> jsons = Files.newDirectoryStream(rootDir, "*.json")) {
                 for (Path json : jsons) {
                     if (!Files.isRegularFile(json)) continue;
+                    // MP6: Bridge-Tokens nicht ins Backup
+                    if (json.getFileName().toString().equals("chaos-bridge.json")) continue;
                     zip.putNextEntry(new ZipEntry(json.getFileName().toString()));
                     Files.copy(json, zip);
                     zip.closeEntry();

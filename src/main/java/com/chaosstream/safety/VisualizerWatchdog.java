@@ -2,6 +2,7 @@ package com.chaosstream.safety;
 
 import com.chaosstream.ChaosMod;
 import com.chaosstream.ChaosSettingsManager;
+import com.chaosstream.bridge.Bridge;
 import com.chaosstream.TickRateManager;
 import com.chaosstream.util.DataFiles;
 import net.minecraft.server.MinecraftServer;
@@ -34,14 +35,15 @@ public final class VisualizerWatchdog {
     }
 
     /**
-     * Alter der Eingabedatei in Sekunden.
+     * Alter der letzten Visualizer-Eingabe (Datei oder Bridge-Push, MP6) in Sekunden.
      *
-     * @return Sekunden seit letzter Änderung, -1 wenn die Datei fehlt
+     * @return Sekunden seit letzter Änderung, -1 wenn nie etwas kam
      */
     public static long inputAgeSeconds() {
         File f = DataFiles.exchange(INPUT_FILE);
-        if (!f.isFile()) return -1;
-        return Math.max(0, (System.currentTimeMillis() - f.lastModified()) / 1000);
+        long last = Math.max(f.isFile() ? f.lastModified() : 0, Bridge.chaosInputAt());
+        if (last == 0) return -1;
+        return Math.max(0, (System.currentTimeMillis() - last) / 1000);
     }
 
     /** Tick jede Sekunde (Server-Thread). */

@@ -68,7 +68,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 ### 1.6 Leistung & Technik
 | # | Thema | Kern | Aufw. |
 |---|---|---|---|
-| MP6 | ⚠️ Rework: WebSocket statt Dateibrücke | Lokaler Server mit Token in der Mod: Commands, Ergebnisse, Overlay-State als Push; ersetzt Watcher + Polling | L |
 | MP7 | ⚠️ Rework: Server-only Mod | Eigenen Entity-Typ ersetzen (z. B. Polymer/Vanilla-Entities), damit Zuschauer mit Vanilla-Client joinen; HUD dann Bossbar/Display-Entities | L |
 | MP9 | ⚠️ Architektur: GameContext + Command-Registry | ~40 Singletons und großes switch ablösen, damit Neustart/Tests sauber sind; NPCManager, VillageTerminalScreen, NetworkHandler aufteilen | L |
 | MP12 | Minecraft-Version anheben | 1.20.1 → aktuelle Version (Java 21, neue Paket-API); vor größeren Reworks entscheiden | L |
