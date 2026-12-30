@@ -1,6 +1,7 @@
 package com.chaosstream.client.render;
 
 import com.chaosstream.npc.entity.CustomWorkerEntity;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.entity.EntityRendererFactory;
@@ -8,6 +9,7 @@ import net.minecraft.client.render.entity.MobEntityRenderer;
 import net.minecraft.client.render.entity.model.EntityModelLayers;
 import net.minecraft.client.render.entity.model.VillagerResemblingModel;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 import org.joml.Matrix4f;
 
@@ -17,6 +19,8 @@ import org.joml.Matrix4f;
  * Features:
  * - HP-Balken (Grün → Gelb → Rot)
  * - Level-Badge mit Farbe
+ * - Name in Klassenfarbe, Krone für Top-3
+ * - Veteranen-Sterne und überlebte Tage
  * - Aktivitäts-Anzeige
  */
 public class CustomWorkerRenderer extends MobEntityRenderer<CustomWorkerEntity, VillagerResemblingModel<CustomWorkerEntity>> {
@@ -25,6 +29,13 @@ public class CustomWorkerRenderer extends MobEntityRenderer<CustomWorkerEntity, 
 
     // Farben (ARGB)
     private static final int COLOR_WHITE = 0xFFFFFFFF;
+    private static final int COLOR_DARK_GRAY_READABLE = 0xFF888888; // Ersatz für §8 (kaum lesbar)
+    // Kronen: Gold, Silber, Bronze
+    private static final int[] CROWN_COLORS = {0xFFFFD700, 0xFFD8D8D8, 0xFFCD7F32};
+    private static final String CROWN = "♛ ";
+    // Veteranen-Abzeichen: 1/2/3 Sterne in Bronze, Silber, Gold
+    private static final int[] VETERAN_COLORS = {0xFFCD7F32, 0xFFD8D8D8, 0xFFFFD700};
+    private static final int COLOR_DAYS = 0xFFFFE9A0;
     private static final int COLOR_HEALTH_HIGH = 0xFF55FF55;  // Grün (>50%)
     private static final int COLOR_HEALTH_MED = 0xFFFFFF55;   // Gelb (25-50%)
     private static final int COLOR_HEALTH_LOW = 0xFFFF5555;   // Rot (<25%)
@@ -96,23 +107,47 @@ public class CustomWorkerRenderer extends MobEntityRenderer<CustomWorkerEntity, 
         TextRenderer textRenderer = this.getTextRenderer();
 
         // Berechne Breiten für zentrierte Darstellung
-        String levelText = "[" + level + "]";
-        String fullTopLine = levelText + " " + viewerName;
-        int topLineWidth = textRenderer.getWidth(fullTopLine);
+        int crownRank = entity.getSyncedCrownRank();
+        String crownText = crownRank > 0 ? CROWN : "";
+        String levelText = "[Lv " + level + "] ";
+        int stars = entity.getSyncedVeteranStars();
+        String starText = stars > 0 ? "★".repeat(stars) + " " : "";
+        int seasonWins = entity.getSyncedSeasonWins();
+        if (seasonWins > 0) starText = "✪" + (seasonWins > 1 ? seasonWins : "") + " " + starText;
+        int days = entity.getSyncedDaysSurvived();
+        String daysText = days > 0 ? " ☀" + days : "";
+        int topLineWidth = textRenderer.getWidth(crownText + starText + levelText + viewerName + daysText);
+        int background = (int) (MinecraftClient.getInstance().options.getTextBackgroundOpacity(0.25f) * 255.0f) << 24;
 
-        // ===== ZEILE 1: Level + Name =====
+        // ===== ZEILE 1: Krone + Sterne + Level + Name + Tage =====
         float lineY = 0;
         float startX = -topLineWidth / 2.0f;
 
-        // Level-Badge mit Farbe
-        int levelColor = getLevelColor(level);
-        textRenderer.draw(levelText, startX, lineY, levelColor, false, matrix,
-            vertexConsumers, TextRenderer.TextLayerType.NORMAL, 0, light);
+        if (crownRank > 0) {
+            textRenderer.draw(crownText, startX, lineY, CROWN_COLORS[crownRank - 1], false, matrix,
+                vertexConsumers, TextRenderer.TextLayerType.NORMAL, background, light);
+        }
 
-        // Name in Weiß
-        float nameX = startX + textRenderer.getWidth(levelText) + 3;
-        textRenderer.draw(viewerName, nameX, lineY, COLOR_WHITE, false, matrix,
-            vertexConsumers, TextRenderer.TextLayerType.NORMAL, 0, light);
+        float starX = startX + textRenderer.getWidth(crownText);
+        if (stars > 0) {
+            textRenderer.draw(starText, starX, lineY, VETERAN_COLORS[stars - 1], false, matrix,
+                vertexConsumers, TextRenderer.TextLayerType.NORMAL, background, light);
+        }
+
+        // Level-Badge mit Farbe
+        float levelX = starX + textRenderer.getWidth(starText);
+        textRenderer.draw(levelText, levelX, lineY, getLevelColor(level), false, matrix,
+            vertexConsumers, TextRenderer.TextLayerType.NORMAL, background, light);
+
+        // Name in Klassenfarbe
+        float nameX = levelX + textRenderer.getWidth(levelText);
+        textRenderer.draw(viewerName, nameX, lineY, getClassColor(entity.getSyncedClassColor()), false, matrix,
+            vertexConsumers, TextRenderer.TextLayerType.NORMAL, background, light);
+
+        if (days > 0) {
+            textRenderer.draw(daysText, nameX + textRenderer.getWidth(viewerName), lineY, COLOR_DAYS, false, matrix,
+                vertexConsumers, TextRenderer.TextLayerType.NORMAL, background, light);
+        }
 
         // ===== ZEILE 2: HP-Balken (Text-basiert) =====
         lineY += 11;
@@ -150,6 +185,17 @@ public class CustomWorkerRenderer extends MobEntityRenderer<CustomWorkerEntity, 
             vertexConsumers, TextRenderer.TextLayerType.NORMAL, 0, light);
 
         matrices.pop();
+    }
+
+    /**
+     * Wandelt den Farbcode der NPC-Klasse (z.B. "§a") in ARGB um
+     */
+    private int getClassColor(String colorCode) {
+        if (colorCode == null || colorCode.length() < 2) return COLOR_WHITE;
+        Formatting formatting = Formatting.byCode(colorCode.charAt(1));
+        if (formatting == null || formatting.getColorValue() == null) return COLOR_WHITE;
+        if (formatting == Formatting.DARK_GRAY) return COLOR_DARK_GRAY_READABLE;
+        return 0xFF000000 | formatting.getColorValue();
     }
 
     /**

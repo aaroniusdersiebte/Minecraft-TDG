@@ -124,6 +124,10 @@ public class WaveManager {
         // Allow waves to start even at chaos 0 (minimum difficulty)
         if (chaosLevel < 0) chaosLevel = 0;
 
+        // MG8: Schwierigkeitsstufe + Finale (Elite- und Boss-Welle garantiert)
+        chaosLevel += com.chaosstream.season.SeasonManager.getInstance().chaosBonus();
+        boolean finale = com.chaosstream.season.SeasonManager.getInstance().isFinaleNight();
+
         long currentTick = world.getTime();
 
         // WICHTIG: Warte auf Chaos-Check-Abschluss bevor Waves starten!
@@ -187,7 +191,7 @@ public class WaveManager {
 
             case WAVE_3:
                 if (ticksSincePhaseStart >= 100) {
-                    if (chaosLevel >= balance.getInt("waves.elite_wave_chaos")) {
+                    if (finale || chaosLevel >= balance.getInt("waves.elite_wave_chaos")) {
                         currentPhase = WavePhase.COOLDOWN_3;
                     } else {
                         currentPhase = WavePhase.FINISHED;
@@ -210,7 +214,7 @@ public class WaveManager {
 
             case WAVE_4:
                 if (ticksSincePhaseStart >= 100) {
-                    if (chaosLevel >= balance.getInt("waves.boss_wave_chaos")) {
+                    if (finale || chaosLevel >= balance.getInt("waves.boss_wave_chaos")) {
                         currentPhase = WavePhase.COOLDOWN_4;
                     } else {
                         currentPhase = WavePhase.FINISHED;
@@ -338,7 +342,7 @@ public class WaveManager {
         int mobTier = calculateMobTier(waveNumber, chaosLevel);
 
         // Spawn mobs at each location
-        int mobsPerLocation = WaveScalingCalculator.getMobCount(balance, waveNumber, chaosLevel);
+        int mobsPerLocation = withCardMobs(WaveScalingCalculator.getMobCount(balance, waveNumber, chaosLevel));
         EntityType<?>[] mobTypes = getMobTypesNoCreeper(waveNumber);
 
         for (SpawnLocation loc : spawnLocations) {
@@ -371,6 +375,7 @@ public class WaveManager {
         if (waveNumber >= 3 && RANDOM.nextFloat() < balance.getDouble("waves.special_roles.commander_chance") * bias.commanderMultiplier()) {
             BlockPos pos = spawnLocations.get(RANDOM.nextInt(spawnLocations.size())).pos;
             MobEntity commander = SpawnUtils.spawnCommander(world, pos, mobTier);
+            com.chaosstream.cards.CardMobModifiers.apply(commander); // MG9
             if (commander != null) {
                 trackedWaveMobs.add(commander.getUuid());
                 com.chaosstream.enemy.WaveTactics.registerSpecial(commander, mobTier);
@@ -380,6 +385,7 @@ public class WaveManager {
         if (waveNumber >= 4 && RANDOM.nextFloat() < balance.getDouble("waves.special_roles.brute_chance") * bias.bruteMultiplier()) {
             BlockPos pos = spawnLocations.get(RANDOM.nextInt(spawnLocations.size())).pos;
             MobEntity brute = SpawnUtils.spawnBrute(world, pos, mobTier);
+            com.chaosstream.cards.CardMobModifiers.apply(brute); // MG9
             if (brute != null) {
                 trackedWaveMobs.add(brute.getUuid());
                 com.chaosstream.enemy.WaveTactics.registerSpecial(brute, mobTier);
@@ -389,6 +395,7 @@ public class WaveManager {
         if (waveNumber >= 3 && RANDOM.nextFloat() < balance.getDouble("waves.special_roles.rammbock_chance") * bias.rammbockMultiplier()) {
             BlockPos pos = spawnLocations.get(RANDOM.nextInt(spawnLocations.size())).pos;
             MobEntity rammbock = SpawnUtils.spawnRammbock(world, pos, mobTier);
+            com.chaosstream.cards.CardMobModifiers.apply(rammbock); // MG9
             if (rammbock != null) {
                 trackedWaveMobs.add(rammbock.getUuid());
                 com.chaosstream.enemy.WaveTactics.registerSpecial(rammbock, mobTier);
@@ -408,6 +415,12 @@ public class WaveManager {
         int tier = calculateMobTier(5, chaosLevel);
 
         BossFightManager.getInstance().startBossSelection(world, players, pos, tier);
+        com.chaosstream.season.SeasonManager.getInstance().onBossWave(); // MG8
+    }
+
+    /** MG9: Upgrade-Karten verändern die Mob-Zahl (mindestens 1). */
+    private static int withCardMobs(int count) {
+        return Math.max(1, (int) Math.round(count * com.chaosstream.cards.CardEffects.factor(com.chaosstream.cards.CardEffect.WAVE_MOBS)));
     }
 
     private void spawnWaveMobs(ServerWorld world, BlockPos center, EntityType<?>[] mobTypes, int count, int tier) {
@@ -422,7 +435,8 @@ public class WaveManager {
 
         // Calculate creeper quota for this spawn batch
         int creeperQuota = Math.min(balance.getInt("waves.max_creepers_per_group"),
-            balance.getInt("waves.max_creepers_per_night") - creepersSpawnedTonight);
+            balance.getInt("waves.max_creepers_per_night") - creepersSpawnedTonight
+                + com.chaosstream.cards.CardEffects.flat(com.chaosstream.cards.CardEffect.CREEPER_QUOTA));
         int creepersThisBatch = 0;
 
         // Gegner-KI: Gruppe pro Spawnstelle (sammelt sich kurz, dann gemeinsamer Vorstoß)
@@ -455,6 +469,7 @@ public class WaveManager {
             if (spawned != null) {
                 trackedWaveMobs.add(spawned.getUuid());
                 NightDirector.getInstance().onWaveMobSpawned(spawned); // MG6: Blutmond-Affix
+                com.chaosstream.cards.CardMobModifiers.apply(spawned); // MG9
                 com.chaosstream.enemy.WaveTactics.register(spawned, squadId, tier); // Rolle CORE/HUNTER/FLANKER
             }
         }
@@ -792,7 +807,7 @@ public class WaveManager {
         if (waveNumber == 0) waveNumber = 1;
 
         int min = balance.getInt("waves.reinforcement.min");
-        int reinforcementCount = min + RANDOM.nextInt(balance.getInt("waves.reinforcement.max") - min + 1);
+        int reinforcementCount = withCardMobs(min + RANDOM.nextInt(balance.getInt("waves.reinforcement.max") - min + 1));
         int tier = calculateMobTier(waveNumber, chaosLevel);
         EntityType<?>[] mobTypes = getMobTypesNoCreeper(waveNumber);
 

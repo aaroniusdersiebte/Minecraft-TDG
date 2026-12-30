@@ -170,7 +170,7 @@ public final class BalanceConfig {
         String key = path.substring(path.lastIndexOf('.') + 1);
         return switch (key) {
             case "spawn_locations", "min_spawn_distance", "max_spawn_distance", "warning_ticks",
-                 "cooldown_ticks", "interval_ticks", "input", "ammo_per_shot", "tower_reload_ammo" -> 1;
+                 "cooldown_ticks", "interval_ticks", "nights", "input", "ammo_per_shot", "tower_reload_ammo" -> 1;
             case "max_multiplier" -> 1;
             default -> path.startsWith("tower_levels.") ? 0.05 : 0;
         };

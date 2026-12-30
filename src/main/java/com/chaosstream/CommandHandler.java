@@ -43,6 +43,22 @@ public class CommandHandler {
                 .executes(CommandHandler::reloadBalance))
             .then(CommandManager.literal("reset")
                 .executes(CommandHandler::resetChaos))
+            // MG8: Saison-Modus
+            .then(CommandManager.literal("season")
+                .executes(CommandHandler::seasonStatus)
+                .then(CommandManager.literal("on").executes(ctx -> setSeason(ctx, true)))
+                .then(CommandManager.literal("off").executes(ctx -> setSeason(ctx, false)))
+                .then(CommandManager.literal("next").executes(CommandHandler::nextSeason))
+                .then(CommandManager.literal("hall").executes(CommandHandler::seasonHall)))
+            // MG9: Upgrade-Karten
+            .then(CommandManager.literal("cards")
+                .executes(ctx -> cards(ctx, "status"))
+                .then(CommandManager.literal("start").executes(ctx -> cards(ctx, "start")))
+                .then(CommandManager.literal("end").executes(ctx -> cards(ctx, "end")))
+                .then(CommandManager.literal("reset").executes(ctx -> cards(ctx, "reset")))
+                .then(CommandManager.literal("vote")
+                    .then(CommandManager.argument("choice", IntegerArgumentType.integer(1, 3))
+                        .executes(ctx -> cards(ctx, "vote")))))
             .then(CommandManager.literal("level")
                 .executes(CommandHandler::getChaosLevel))
             // MP1: Tick-Profiler (ms pro Mod-Bereich, letzte 60 s)
@@ -166,6 +182,55 @@ public class CommandHandler {
                     })
                     .executes(CommandHandler::testSpawn)))
         );
+    }
+
+    /** MG8: /chaos season */
+    private static int seasonStatus(CommandContext<ServerCommandSource> context) {
+        var season = com.chaosstream.season.SeasonManager.getInstance();
+        var state = season.getState();
+        String text = !state.enabled
+            ? "§7Saison-Modus aus (Endlosmodus). Einschalten: /chaos season on"
+            : "§6Saison " + state.number + " §7- Nächte " + state.nightsCompleted + "/" + season.nightsPerSeason()
+                + ", Stufe " + state.difficulty + ", Siege " + state.wins + "/" + state.played
+                + "\n§7Start-Boni: " + season.describeBonuses();
+        context.getSource().sendFeedback(() -> Text.literal(text), false);
+        return 1;
+    }
+
+    private static int setSeason(CommandContext<ServerCommandSource> context, boolean enabled) {
+        com.chaosstream.season.SeasonManager.getInstance().setEnabled(enabled);
+        context.getSource().sendFeedback(() -> Text.literal(enabled
+            ? "§aSaison-Modus an." : "§eSaison-Modus aus - Endlosnächte."), true);
+        return 1;
+    }
+
+    private static int nextSeason(CommandContext<ServerCommandSource> context) {
+        var season = com.chaosstream.season.SeasonManager.getInstance();
+        String error = !season.isEnabled() ? "Saison-Modus ist aus."
+            : season.startAfterVictory(context.getSource().getServer());
+        if (error != null) {
+            context.getSource().sendError(Text.literal("§c" + error));
+            return 0;
+        }
+        return 1;
+    }
+
+    private static int seasonHall(CommandContext<ServerCommandSource> context) {
+        var history = com.chaosstream.season.SeasonManager.getInstance().getState().history;
+        ServerCommandSource source = context.getSource();
+        if (history.isEmpty()) {
+            source.sendFeedback(() -> Text.literal("§7Die Ruhmeshalle ist noch leer."), false);
+            return 1;
+        }
+        source.sendFeedback(() -> Text.literal("§6§l═══ RUHMESHALLE ═══"), false);
+        for (int i = history.size() - 1; i >= Math.max(0, history.size() - 5); i--) {
+            var entry = history.get(i);
+            String line = (entry.won ? "§a🏆 " : "§c💀 ") + "Saison " + entry.number + " §7- " + entry.nights
+                + " Nächte, Stufe " + entry.difficulty
+                + (entry.defenders.isEmpty() ? "" : " §8| §e" + String.join(", ", entry.defenders));
+            source.sendFeedback(() -> Text.literal(line), false);
+        }
+        return 1;
     }
 
     /** MP8: /chaos reload – chaos-balance.json (und chaos-safety.json) neu einlesen */
@@ -372,6 +437,35 @@ public class CommandHandler {
             ChaosMod.LOGGER.error("Error setting village", e);
             return 0;
         }
+    }
+
+    /** MG9: /chaos cards [start|end|reset|vote n] */
+    private static int cards(CommandContext<ServerCommandSource> context, String action) {
+        var manager = com.chaosstream.cards.UpgradeCardManager.getInstance();
+        ServerCommandSource source = context.getSource();
+        boolean ok = switch (action) {
+            case "start" -> !manager.isOpen() && manager.startRound(source.getServer());
+            case "end" -> manager.resolve(source.getServer()) != null;
+            case "reset" -> {
+                manager.reset(source.getServer());
+                yield true;
+            }
+            case "vote" -> manager.vote(source.getName(), IntegerArgumentType.getInteger(context, "choice"));
+            default -> true;
+        };
+        if (!ok) {
+            source.sendError(Text.literal("§cNicht möglich (Abstimmung läuft schon, keine offen oder alle Karten voll)."));
+            return 0;
+        }
+        var json = manager.toJson();
+        StringBuilder text = new StringBuilder("§6Upgrade-Karten: §f")
+            .append(json.get("open").getAsBoolean()
+                ? "Abstimmung läuft (" + json.get("remaining_seconds").getAsLong() + " s)" : "keine Abstimmung");
+        json.getAsJsonArray("active").forEach(e -> text.append("\n§7- ")
+            .append(e.getAsJsonObject().get("title").getAsString())
+            .append(" x").append(e.getAsJsonObject().get("count").getAsInt()));
+        source.sendFeedback(() -> Text.literal(text.toString()), false);
+        return 1;
     }
 
     /**

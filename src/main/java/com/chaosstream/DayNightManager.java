@@ -84,12 +84,20 @@ public class DayNightManager {
      */
     private void onDayStart(MinecraftServer server) {
         LOGGER.info("=== TAG BEGINNT ===");
+        NightLogSummary.logAndReset();
 
         // 0. Tages-Zähler erhöhen (für Chaos-Berechnung)
         VillageManager vm = ChaosMod.getVillageManager();
         if (vm != null) {
             vm.incrementDaysSurvived();
         }
+
+        // MO3: Nacht-Bilanz (Titel, Chat, Overlay-Karte)
+        com.chaosstream.overlay.NightSummary.finishNight(server);
+
+        // Base-Upgrade: XP für überlebte Nacht
+        com.chaosstream.baseupgrade.BaseUpgradeManager.getInstance()
+            .awardNightSurvivedXP(ChaosMod.getChaosManager().getChaosLevel());
 
         // 1. Ressourcen-Generierung erfolgt nun kontinuierlich via ResourceManager.tick()
         // (Kein einmaliger Aufruf mehr bei Sonnenaufgang)
@@ -103,6 +111,9 @@ public class DayNightManager {
         // 4. Deaktiviere Damage-Potion-Buff (NEU)
         AlchemistBuffSystem.deactivateDamagePotionBuff(server);
 
+        // Überlebte Tage pro NPC zählen (Treue-Belohnung)
+        NPCManager.getInstance().countSurvivedDay();
+
         // 5. Teleportiere Workers zu Arbeitsstellen
         NPCManager.getInstance().teleportWorkersToWorkplaces(server);
 
@@ -111,6 +122,18 @@ public class DayNightManager {
 
         // 7. Check Permadeath
         RevivalManager.getInstance().checkPermadeath(server);
+
+        // 7b. Wartende Viewer-NPCs nachrücken lassen (Permadeath hat ggf. Slots freigemacht)
+        ChaosMod.getSpawnHandler().spawnWaitingWorkers(server);
+
+        // 8. Expeditions-Freiwilligen-Pool leeren (Freiwilligkeit gilt nur für den jeweiligen Tag)
+        com.chaosstream.npc.expedition.ExpeditionManager.getInstance().resetVolunteerPool();
+
+        // 9. MG8: Nacht für die Saison zählen (ggf. Sieg)
+        com.chaosstream.season.SeasonManager.getInstance().onDawn(server);
+
+        // 10. MG9: Upgrade-Karten zur Wahl stellen (nach der Saison-Auswertung)
+        com.chaosstream.cards.UpgradeCardManager.getInstance().onDawn(server);
     }
 
     /**
@@ -118,6 +141,9 @@ public class DayNightManager {
      */
     private void onNightStart(MinecraftServer server) {
         LOGGER.info("=== NACHT BEGINNT ===");
+
+        // MO3: Startwerte für die Nacht-Bilanz
+        com.chaosstream.overlay.NightSummary.startNight();
 
         // 1. Reset Revival-Queue (NEU) - NPCs die nicht wiederbelebt wurden sind permanent tot
         RevivalManager.getInstance().resetQueueOnNightfall();

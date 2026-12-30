@@ -1,4 +1,31 @@
 {
+  "cards": {
+    "vote_seconds": 120,
+    "max_stacks": 3,
+    "flame_towers": { "bonus": 3, "malus": 0.15 },
+    "sharpshooters": { "bonus": 0.15, "malus": 0.1 },
+    "rapid_fire": { "bonus": 0.15, "malus": 0.1 },
+    "heavy_ammo": { "bonus": 0.25, "malus": 0.15 },
+    "gold_rush": { "bonus": 0.25, "malus": 0.15 },
+    "fortress": { "bonus": 50, "malus": 0.1 },
+    "steel_core": { "bonus": 0.2, "malus": 0.15 },
+    "lead_boots": { "bonus": 0.1, "malus": 0.2 },
+    "thin_skin": { "bonus": 0.15, "malus": 0.2 },
+    "powder_ban": { "bonus": 2, "malus": 0.1 },
+    "morning_blessing": { "bonus": 20, "malus": 0.15 }
+  },
+  "season": {
+    "nights": 7,
+    "max_difficulty": 5,
+    "chaos_per_difficulty": 40,
+    "unlocks": {
+      "start_resources": { "seasons": 1, "wins": 0, "amount": 30 },
+      "start_resources_2": { "seasons": 5, "wins": 0, "amount": 50 },
+      "core_hp": { "seasons": 0, "wins": 1, "amount": 25 },
+      "core_hp_2": { "seasons": 0, "wins": 4, "amount": 50 },
+      "start_level": { "seasons": 0, "wins": 2, "amount": 2 }
+    }
+  },
   "waves": {
     "mob_counts": [2, 3, 4, 3],
     "chaos_multiplier": { "start_chaos": 100, "full_chaos": 300, "max_multiplier": 1.5 },

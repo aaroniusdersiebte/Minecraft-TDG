@@ -21,6 +21,11 @@ public class VillageManager {
     private boolean gameOver = false;
     private int daysSurvived = 0;
 
+    // Laufzeit-Bonus aus BaseUpgradeManager (nicht in village-data.json persistiert;
+    // lebt in base-upgrade.json, wird über setBonusMaxHP/syncVillageManagerBonus synchronisiert)
+    private int bonusMaxHP = 0;
+    private int seasonBonusHP = 0;
+
     public VillageManager() {
         load();
     }
@@ -30,7 +35,7 @@ public class VillageManager {
      */
     public void setVillageCore(BlockPos pos) {
         this.villageCorePos = pos;
-        this.coreHP = MAX_CORE_HP;
+        this.coreHP = getMaxCoreHP();
         this.gameOver = false;
         this.daysSurvived = 0;
         save();
@@ -57,6 +62,10 @@ public class VillageManager {
     public void damageCore(int damage) {
         if (!hasVillageCore() || gameOver) return;
 
+        if (damage > 0) {
+            damage = Math.max(1, (int) Math.round(damage
+                * com.chaosstream.cards.CardEffects.factor(com.chaosstream.cards.CardEffect.CORE_DAMAGE_TAKEN))); // MG9
+        }
         coreHP = Math.max(0, coreHP - damage);
         ChaosMod.LOGGER.info("Village core damaged! HP: {}/{}", coreHP, MAX_CORE_HP);
 
@@ -75,11 +84,11 @@ public class VillageManager {
         if (!hasVillageCore() || gameOver) return;
 
         int oldHP = coreHP;
-        coreHP = Math.min(MAX_CORE_HP, coreHP + amount);
+        coreHP = Math.min(getMaxCoreHP(), coreHP + amount);
 
         if (coreHP > oldHP) {
             ChaosMod.LOGGER.debug("Village core repaired by {} HP (Builder: {}). HP: {}/{}",
-                amount, builderUUID, coreHP, MAX_CORE_HP);
+                amount, builderUUID, coreHP, getMaxCoreHP());
             save();
         }
     }
@@ -92,17 +101,52 @@ public class VillageManager {
     }
 
     /**
-     * Get max core HP
+     * Get max core HP (inkl. erspieltem Base-Upgrade-Bonus)
      */
     public int getMaxCoreHP() {
-        return MAX_CORE_HP;
+        return MAX_CORE_HP + bonusMaxHP + seasonBonusHP
+            + com.chaosstream.cards.CardEffects.flat(com.chaosstream.cards.CardEffect.CORE_MAX_HP);
+    }
+
+    /** MG8: Core-HP-Bonus aus Saison-Freischaltungen (nicht gespeichert, SeasonManager setzt ihn). */
+    public void setSeasonBonusHP(int amount) {
+        this.seasonBonusHP = amount;
+        if (coreHP > getMaxCoreHP()) {
+            coreHP = getMaxCoreHP();
+        }
+    }
+
+    /** MG9: Karten-Bonus hat sich geändert; neue Kern-HP sind sofort gefüllt, wegfallende gekappt. */
+    public void onCardCoreBonus(int added) {
+        coreHP = Math.min(getMaxCoreHP(), coreHP + Math.max(0, added));
+        save();
     }
 
     /**
      * Get max HP (Alias für GUI-Konsistenz)
      */
     public int getMaxHP() {
-        return MAX_CORE_HP;
+        return getMaxCoreHP();
+    }
+
+    /**
+     * Setzt den Base-Upgrade-HP-Bonus (Sync beim Start, nicht additiv).
+     */
+    public void setBonusMaxHP(int amount) {
+        this.bonusMaxHP = amount;
+        if (coreHP > getMaxCoreHP()) {
+            coreHP = getMaxCoreHP();
+        }
+        save();
+    }
+
+    /**
+     * Erhöht den Base-Upgrade-HP-Bonus (additiv, bei einem gewählten Upgrade).
+     */
+    public void addBonusMaxHP(int amount) {
+        this.bonusMaxHP += amount;
+        coreHP = Math.min(getMaxCoreHP(), coreHP + amount);
+        save();
     }
 
     /**
@@ -124,7 +168,7 @@ public class VillageManager {
      */
     public void resetVillage() {
         villageCorePos = null;
-        coreHP = MAX_CORE_HP;
+        coreHP = getMaxCoreHP();
         gameOver = false;
         daysSurvived = 0;
         save();
@@ -135,10 +179,22 @@ public class VillageManager {
      * Reset only HP (for new round)
      */
     public void resetHP() {
-        coreHP = MAX_CORE_HP;
+        coreHP = getMaxCoreHP();
         gameOver = false;
         save();
-        ChaosMod.LOGGER.info("Village core HP reset to {}", MAX_CORE_HP);
+        ChaosMod.LOGGER.info("Village core HP reset to {}", getMaxCoreHP());
+    }
+
+    /**
+     * Weicher Neustart nach Game-Over (MG4, /chaos newvillage): Kern bleibt an seiner Position,
+     * HP voll, Game-Over aufgehoben, Tageszähler zurück auf 0.
+     */
+    public void startNewVillage() {
+        coreHP = getMaxCoreHP();
+        gameOver = false;
+        daysSurvived = 0;
+        save();
+        ChaosMod.LOGGER.info("Neues Dorf gestartet - Core-HP {}/{}, Tage 0", coreHP, getMaxCoreHP());
     }
 
     /**
@@ -170,10 +226,10 @@ public class VillageManager {
      */
     public void save() {
         try {
-            File file = new File(SAVE_FILE);
+            File file = com.chaosstream.util.DataFiles.world(SAVE_FILE);
             VillageData data = new VillageData(villageCorePos, coreHP, gameOver, daysSurvived);
 
-            try (FileWriter writer = new FileWriter(file)) {
+            try (java.io.Writer writer = com.chaosstream.util.DataFiles.atomicWriter(file)) {
                 GSON.toJson(data, writer);
                 ChaosMod.LOGGER.debug("Village data saved");
             }
@@ -187,13 +243,13 @@ public class VillageManager {
      */
     private void load() {
         try {
-            File file = new File(SAVE_FILE);
+            File file = com.chaosstream.util.DataFiles.world(SAVE_FILE);
             if (!file.exists()) {
                 ChaosMod.LOGGER.info("No village data file found, starting fresh");
                 return;
             }
 
-            try (FileReader reader = new FileReader(file)) {
+            try (java.io.Reader reader = com.chaosstream.util.DataFiles.reader(file)) {
                 VillageData data = GSON.fromJson(reader, VillageData.class);
                 if (data != null) {
                     this.villageCorePos = data.villageCorePos;
