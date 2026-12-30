@@ -294,7 +294,7 @@ Twitch/YT Chat -> Streamerbot -> Visualizer (Commands + Punkte) -> chaos-command
 | Datei | Beschreibung |
 |-------|--------------|
 | `src/modules/MinecraftModule/index.js` | Hauptmodul - Chat-Commands, Level-Up-Polling, Chaos-Export |
-| `src/modules/MinecraftModule/CommandHandler.js` | Verarbeitet !spawn, !class, !upgrade, !points, !revive, !surprise, !support, !push |
+| `src/modules/MinecraftModule/CommandHandler.js` | Verarbeitet !spawn, !class, !spec, !upgrade, !points, !revive, !surprise, !support, !push |
 | `src/modules/MinecraftModule/ChaosDataCollector.js` | Sammelt Rohmetriken (viewers, chat_speed, subs, donations) + schreibt Live-`chaos_*` aus `global.chaosCounterModule.getState()` |
 | `config/modules/MinecraftModule.json` | Modul-Konfiguration (Pfade, Kosten, Klassen) |
 
@@ -315,7 +315,8 @@ Hauptweg zwischen Mod und Visualizer; die Dateien unten bleiben als **Fallback**
 | Command | Kosten | Beschreibung |
 |---------|--------|--------------|
 | `!spawn [klasse]` | 0 | Spawnt NPC (optional mit Klasse) |
-| `!class [klasse]` | 0 | Wechselt Klasse des eigenen NPCs |
+| `!class [rolle]` | 0 | Wechselt die Rolle (fighter/gatherer/crafter/healer) |
+| `!spec 1/2` | 0 | Spezialisierung ab Level 10 |
 | `!upgrade 1/2/3` | 0 | Waehlt Level-Up-Option |
 | `!points` | 0 | Zeigt Punktestand |
 | `!stats` / `!mynpc` | 0 | Eigener NPC: Klasse, Level, XP, Kills, Top-Stat, Status |
@@ -414,6 +415,18 @@ chaos_start/end/delta,core_*,created_at,shown_until}|null`. `stream-overlay.html
 - **Backups (MS7):** `backups/backup-*.zip` (Welt + Root-JSONs), Session-Start + Dämmerung, 10 rollierend.
   `/chaos rollback <n>` merkt nur vor (`backups/restore-pending.json`); eingespielt im Fabric-`preLaunch`
   (`BackupRestorePreLaunch`), alter Stand → `backups/pre-rollback-*`.
+
+### Rollen & Ressourcen (MG10)
+- `npc/NPCClass`: 4 Rollen (`Role` FIGHTER/GATHERER/CRAFTER/HEALER), je 2 Spezialisierungen ab Level 10:
+  Wächter/Berserker, Bergmann/Bauer, Schmied/Baumeister, Sanitäter/Alchemist. Verhalten über
+  `getRole()`, `reloadsTowers()`, `repairs()`, `heals()` abfragen, nicht über einzelne Werte.
+- Commands liefern nur Basisrollen (`parseRole`); Spezialisierung nur per `!spec` (Command `specialize`) oder
+  `fromSave` (Stände ohne `class_version` 2 werden auf Rolle/Spezialisierung abgebildet). Saison-Reset → Basisrolle.
+- `economy/ResourceType`: MATERIAL, METAL, FOOD (gesammelt, `classes.<id>.output`), AMMO (aus Material,
+  `recipes.ammo` mit `stock_limit`). Alte 12 Namen: `ResourceType.fromString` (Bestände werden summiert).
+- Verbrauch: `costs.wall_repair_material`, `food_buff`, `armor_buff` (Metall), `damage_buff` (nur mit Alchemist),
+  `buff_food_reserve` (bleibt für Wiederbelebungen).
+- Alte `chaos-balance.json` wird einmalig umgestellt (Klassen/Rezepte/Upgrade-Kosten neu, Sicherung `.pre-mg10`).
 
 ### Saisons (MG8, Paket `season/`)
 - Standard: Saison aus 7 Nächten (`season.*` in `chaos-balance.json`), `/chaos season [on|off|next|hall]`
