@@ -86,4 +86,73 @@ class CommandGuardTest {
         assertEquals(50, c.maxTntCount);
         assertEquals(60, c.cooldownSeconds.get("spawn_tnt"));
     }
+
+    @Test
+    void oppositeBoundsAreClampedToo() {
+        JsonObject tnt = json("count", -5);
+        tnt.addProperty("fuse", 100_000);
+        CommandGuard.clamp("spawn_tnt", tnt, cfg);
+        assertEquals(1, tnt.get("count").getAsInt());
+        assertEquals(cfg.maxTntFuseTicks, tnt.get("fuse").getAsInt());
+
+        JsonObject buff = json("duration", -1);
+        buff.addProperty("amplifier", -1);
+        CommandGuard.clamp("give_buff", buff, cfg);
+        assertEquals(1, buff.get("duration").getAsInt());
+        assertEquals(0, buff.get("amplifier").getAsInt());
+
+        JsonObject chaos = json("amount", 100_000);
+        CommandGuard.clamp("add_chaos", chaos, cfg);
+        assertEquals(cfg.maxChaosPerCommand, chaos.get("amount").getAsInt());
+    }
+
+    @Test
+    void valuesInsideBoundsStayUnchanged() {
+        JsonObject tnt = json("count", 2);
+        tnt.addProperty("fuse", 60);
+        CommandGuard.clamp("spawn_tnt", tnt, cfg);
+        assertEquals(2, tnt.get("count").getAsInt());
+        assertEquals(60, tnt.get("fuse").getAsInt());
+    }
+
+    @Test
+    void configuredMaximaApplyToClamp() {
+        StreamSafetyConfig c = StreamSafetyConfig.defaults();
+        JsonObject root = json("max_tnt_count", 2);
+        root.addProperty("max_teleport_radius", 80);
+        c.apply(root);
+
+        JsonObject tnt = json("count", 50);
+        CommandGuard.clamp("spawn_tnt", tnt, c);
+        assertEquals(2, tnt.get("count").getAsInt());
+
+        JsonObject teleport = json("radius", 5000);
+        CommandGuard.clamp("random_teleport", teleport, c);
+        assertEquals(80, teleport.get("radius").getAsInt());
+    }
+
+    @Test
+    void cooldownIsPerCommandAndResettable() {
+        CommandGuard guard = new CommandGuard();
+        assertEquals(0, guard.tryAcquire("spawn_tnt", 1_000, cfg));
+        assertEquals(0, guard.tryAcquire("random_teleport", 1_000, cfg));
+        assertTrue(guard.tryAcquire("spawn_tnt", 1_001, cfg) > 0);
+        guard.reset();
+        assertEquals(0, guard.tryAcquire("spawn_tnt", 1_002, cfg));
+    }
+
+    @Test
+    void blockedAttemptDoesNotExtendCooldown() {
+        CommandGuard guard = new CommandGuard();
+        long cooldownMs = cfg.cooldownSeconds.get("spawn_tnt") * 1000L;
+        assertEquals(0, guard.tryAcquire("spawn_tnt", 0, cfg));
+        assertTrue(guard.tryAcquire("spawn_tnt", cooldownMs - 1, cfg) > 0);
+        assertEquals(0, guard.tryAcquire("spawn_tnt", cooldownMs, cfg));
+    }
+
+    private static JsonObject json(String key, int value) {
+        JsonObject data = new JsonObject();
+        data.addProperty(key, value);
+        return data;
+    }
 }
