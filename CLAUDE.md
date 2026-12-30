@@ -173,7 +173,7 @@ Füge folgenden Abschnitt zur CLAUDE.md hinzu:
 Worker-NPCs können jetzt XP sammeln, leveln und individuelle Stats upgraden.
 
 ### XP-Quellen
-- Ressourcen gesammelt: 2 XP/Einheit (automatisch alle 2 Min)
+- Ressourcen gesammelt: `xp.per_resource` (4) je selbst gesammelter Einheit (automatisch alle 2 Min; Follower ebenso)
 - Monster getötet: 20 XP/Kill
 - Heilung durchgeführt: 10 XP
 - Reparatur durchgeführt: 10 XP
@@ -424,7 +424,7 @@ chaos_start/end/delta,core_*,created_at,shown_until}|null`. `stream-overlay.html
 - Commands liefern nur Basisrollen (`parseRole`); Spezialisierung nur per `!spec` (Command `specialize`) oder
   `fromSave` (Stände ohne `class_version` 2 werden auf Rolle/Spezialisierung abgebildet). Saison-Reset → Basisrolle.
 - `economy/ResourceType`: MATERIAL, METAL, FOOD (gesammelt, `classes.<id>.output`), AMMO (aus Material,
-  `recipes.ammo` mit `stock_limit`). Alte 12 Namen: `ResourceType.fromString` (Bestände werden summiert).
+  `recipes.ammo`: `material_reserve` bleibt liegen, ohne Handwerker nur `bench_batches`, Deckel `stock_limit`). Alte 12 Namen: `ResourceType.fromString` (Bestände werden summiert).
 - Verbrauch: `costs.wall_repair_material`, `food_buff`, `armor_buff` (Metall), `damage_buff` (nur mit Alchemist),
   `buff_food_reserve` (bleibt für Wiederbelebungen).
 - Alte `chaos-balance.json` wird einmalig umgestellt (Klassen/Rezepte/Upgrade-Kosten neu, Sicherung `.pre-mg10`).

@@ -454,8 +454,8 @@ public class FollowerManager {
 
                 worker.addToInventory(resource, amount);
 
-                // XP Award (2 XP pro Ressource)
-                XPManager.getInstance().awardXP(worker.getUuid(), amount * 2, "follower_resources");
+                XPManager.getInstance().awardXP(worker.getUuid(),
+                    com.chaosstream.economy.ResourceManager.xpForResources(amount), "follower_resources");
 
                 // Chat-Message an Owner
                 ServerPlayerEntity owner = server.getPlayerManager().getPlayer(worker.getFollowerOf());

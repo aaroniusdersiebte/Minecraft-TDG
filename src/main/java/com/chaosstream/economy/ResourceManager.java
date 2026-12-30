@@ -59,6 +59,9 @@ public class ResourceManager {
         double yieldMult = (1.0 + com.chaosstream.baseupgrade.BaseUpgradeManager.getInstance().getResourceYieldBonusPercent() / 100.0)
             * com.chaosstream.cards.CardEffects.factor(com.chaosstream.cards.CardEffect.RESOURCE_YIELD);
 
+        // MB14: XP gibt es nur für die eigene Produktion, nicht für die der ganzen Klasse
+        Map<WorkerNPC, Integer> unitsByWorker = new LinkedHashMap<>();
+
         // Iteriere durch alle Workers und berechne Ressourcen mit SPEED-Bonus + EFF-Doppel-Drop
         for (WorkerNPC worker : allWorkers) {
             // Nur ACTIVE Workers produzieren Ressourcen; Follower sammeln über den FollowerManager,
@@ -82,6 +85,7 @@ public class ResourceManager {
                     + ".output." + type.name().toLowerCase(Locale.ROOT));
                 int amount = (int) Math.ceil(base * speedMultiplier) * (doubleDrop ? 2 : 1);
                 if (amount > 0) {
+                    unitsByWorker.merge(worker, amount, Integer::sum);
                     producedByClass.computeIfAbsent(worker.getNpcClass(), c -> new EnumMap<>(ResourceType.class))
                         .merge(type, amount, Integer::sum);
                 }
@@ -90,18 +94,16 @@ public class ResourceManager {
 
         ResourceFlowTracker tracker = ResourceFlowTracker.getInstance();
         producedByClass.forEach((npcClass, amounts) -> {
-            int classTotal = 0;
             for (Map.Entry<ResourceType, Integer> entry : amounts.entrySet()) {
                 int amount = (int) (entry.getValue() * yieldMult);
                 if (amount <= 0) continue;
                 produced.merge(entry.getKey(), amount, Integer::sum);
                 tracker.recordProduction(entry.getKey(), amount, npcClass.name());
-                classTotal += amount;
             }
-            // XP: 2 je Ressource
-            awardXPToClass(npcClass, classTotal * 2);
         });
         produced.forEach(this::addResource);
+        unitsByWorker.forEach((worker, units) -> XPManager.getInstance().awardXP(
+            worker.getUuid(), xpForResources(units * yieldMult), "resources"));
 
         saveResources();
         LOGGER.info("Ressourcen generiert: {}", produced);
@@ -253,21 +255,8 @@ public class ResourceManager {
 
     // ==================== XP-SYSTEM ====================
 
-    /**
-     * Vergibt XP an alle Workers einer Klasse
-     *
-     * @param npcClass NPC-Klasse
-     * @param totalXP Gesamt-XP die verteilt werden soll (1 XP pro Ressource)
-     */
-    private void awardXPToClass(NPCClass npcClass, int totalXP) {
-        if (totalXP <= 0) return;
-
-        NPCManager npcManager = NPCManager.getInstance();
-        for (WorkerNPC worker : npcManager.getAllWorkers()) {
-            // Nur ACTIVE Workers der entsprechenden Klasse bekommen XP
-            if (worker.getNpcClass() == npcClass && worker.getState() == WorkerNPC.WorkerState.ACTIVE) {
-                XPManager.getInstance().awardXP(worker.getUuid(), totalXP, "resources");
-            }
-        }
+    /** XP für selbst gesammelte Ressourcen ({@code xp.per_resource}). */
+    public static int xpForResources(double units) {
+        return (int) (units * BalanceConfig.get().getInt("xp.per_resource"));
     }
 }

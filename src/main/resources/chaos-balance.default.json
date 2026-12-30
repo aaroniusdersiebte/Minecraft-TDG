@@ -14,6 +14,9 @@
     "powder_ban": { "bonus": 2, "malus": 0.1 },
     "morning_blessing": { "bonus": 20, "malus": 0.15 }
   },
+  "xp": {
+    "per_resource": 4
+  },
   "raid": {
     "max_active": 8,
     "max_waiting": 30
@@ -153,7 +156,7 @@
     "tower_reload_ammo": 5
   },
   "recipes": {
-    "ammo": { "input": 5, "output": 5, "max_batches": 3, "stock_limit": 150 }
+    "ammo": { "input": 5, "output": 5, "max_batches": 3, "bench_batches": 1, "material_reserve": 50, "stock_limit": 150 }
   },
   "themes": {
     "chance": 0.35,
