@@ -79,6 +79,7 @@ final class NpcLifecycle {
         if (worker == null) return;
 
         LOGGER.info("NPC auf Expedition gestorben: {} - wird zur Revival-Queue hinzugefügt", worker.getViewerName());
+        com.chaosstream.quest.DailyQuestManager.getInstance().onNpcDeath(); // MG12
 
         worker.setOnExpedition(false);
         com.chaosstream.util.CameraMoment.death(null, worker.getViewerName());
