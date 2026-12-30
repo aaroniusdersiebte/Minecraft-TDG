@@ -33,7 +33,10 @@ public class ArmorBuffSystem {
     public static void activateArmorBuffs(MinecraftServer server) {
         ResourceManager rm = ResourceManager.getInstance();
         int cost = BalanceConfig.get().getInt("costs.armor_buff");
-        int availableArmor = rm.getResourceCount(ResourceType.METAL) / Math.max(1, cost);
+        // VS2: Reserve für Turm-Upgrades bleibt unangetastet
+        int spareMetal = Math.max(0, rm.getResourceCount(ResourceType.METAL)
+            - BalanceConfig.get().getInt("costs.buff_metal_reserve"));
+        int availableArmor = spareMetal / Math.max(1, cost);
 
         if (availableArmor <= 0) {
             LOGGER.info("Keine Rüstung verfügbar - keine Armor-Buffs");

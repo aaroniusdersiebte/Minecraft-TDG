@@ -152,6 +152,7 @@
     "armor_buff": 5,
     "damage_buff": 3,
     "buff_food_reserve": 15,
+    "buff_metal_reserve": 40,
     "wall_repair_material": 3,
     "tower_reload_ammo": 5
   },

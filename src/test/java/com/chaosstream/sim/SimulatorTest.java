@@ -157,6 +157,15 @@ class SimulatorTest {
     }
 
     @Test
+    void armorBuffKeepsMetalReserve() {
+        BalanceConfig config = BalanceConfig.get();
+        EconomySimulator.Setup setup = new EconomySimulator.Setup(Map.of("gatherer", 2, "fighter", 30), 0, 0, 0,
+                Map.of(), 0, 0, 2);
+        EconomySimulator.Result result = EconomySimulator.simulate(config, setup);
+        assertTrue(result.stock().get(ResourceType.METAL) >= config.getInt("costs.buff_metal_reserve"));
+    }
+
+    @Test
     void ammoStopsAtStockLimit() {
         EconomySimulator.Setup setup = new EconomySimulator.Setup(Map.of("miner", 2, "crafter", 1), 0, 0, 0,
                 Map.of(), 0, 0, 3);

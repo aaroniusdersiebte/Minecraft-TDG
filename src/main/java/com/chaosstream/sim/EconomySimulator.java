@@ -68,7 +68,9 @@ public final class EconomySimulator {
 
             if (cycle % CYCLES_PER_DAY == NIGHT_CYCLE) {
                 nightDemand(config, setup).forEach((type, amount) -> {
-                    int used = Math.min(amount, stock.get(type));
+                    // Wie ArmorBuffSystem: die Metall-Reserve bleibt für Turm-Upgrades liegen
+                    int reserve = type == ResourceType.METAL ? config.getInt("costs.buff_metal_reserve") : 0;
+                    int used = Math.min(amount, Math.max(0, stock.get(type) - reserve));
                     stock.merge(type, -used, Integer::sum);
                     demand.merge(type, amount, Integer::sum);
                     missing.merge(type, amount - used, Integer::sum);

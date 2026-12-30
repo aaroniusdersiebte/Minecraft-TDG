@@ -425,7 +425,7 @@ chaos_start/end/delta,core_*,created_at,shown_until}|null`. `stream-overlay.html
   `fromSave` (Stände ohne `class_version` 2 werden auf Rolle/Spezialisierung abgebildet). Saison-Reset → Basisrolle.
 - `economy/ResourceType`: MATERIAL, METAL, FOOD (gesammelt, `classes.<id>.output`), AMMO (aus Material,
   `recipes.ammo`: `material_reserve` bleibt liegen, ohne Handwerker nur `bench_batches`, Deckel `stock_limit`). Alte 12 Namen: `ResourceType.fromString` (Bestände werden summiert).
-- Verbrauch: `costs.wall_repair_material`, `food_buff`, `armor_buff` (Metall), `damage_buff` (nur mit Alchemist),
+- Verbrauch: `costs.wall_repair_material`, `food_buff`, `armor_buff` (Metall, `buff_metal_reserve` bleibt für Turm-Upgrades liegen), `damage_buff` (nur mit Alchemist),
   `buff_food_reserve` (bleibt für Wiederbelebungen).
 - Alte `chaos-balance.json` wird einmalig umgestellt (Klassen/Rezepte/Upgrade-Kosten neu, Sicherung `.pre-mg10`).
 
