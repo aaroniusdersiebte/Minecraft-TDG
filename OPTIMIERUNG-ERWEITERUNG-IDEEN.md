@@ -63,7 +63,6 @@ Von Sitzungen (Tool idee_vorschlagen) und der Ideen-Werkstatt im Sitzungs-Dashbo
 
 | # | Thema | Befund → Vorschlag | Aufw. |
 |---|---|---|---|
-| VS4 | Uncommittete Quelldateien: master ist nicht baubar | Viele Java-Dateien aus früheren Sitzungen sind untracked (z. B. ChaosSettingsManager-Änderungen, NightDirector, util/DataFiles; `git status -uall src`: ~90 ??) → Commits/CI auf master sind vermutlich nicht baubar. Gesamtstand prüfen und committen, wenn keine Sitzung mehr arbeitet. | S |
 
 
 ---
