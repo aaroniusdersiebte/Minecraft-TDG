@@ -476,8 +476,13 @@
 
         function tick() {
             // Bei Push nur neu zeichnen (Bilanz-Karte läuft zeitgesteuert ab)
-            if (socketLive) render(pushedState);
-            else updateOverlay();
+            if (socketLive) {
+                render(pushedState);
+                // Verbindung allein reicht nicht: hängt der Server-Thread, bleibt der Heartbeat aus
+                setConnection(Date.now() - (pushedState.timestamp || 0) < CONFIG.staleAfterMs);
+            } else {
+                updateOverlay();
+            }
         }
 
         // XMLHttpRequest statt fetch → funktioniert auch über file:// (OBS lokale Datei)
