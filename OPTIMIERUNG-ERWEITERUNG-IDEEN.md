@@ -35,7 +35,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 |---|---|---|---|
 | MZ5 | ⚠️ Team-Abstimmungen | Chat stimmt zwischen 2–3 Nacht-Modifikatoren ab („Nebelnacht“, „Doppelte Creeper“, „Goldregen“), Ergebnis vor Nachtbeginn – nutzt vorhandene Poll-Module im Visualizer | M |
 | MZ10 | ⚠️ Fraktionen Dorf gegen Chaos | Zuschauer wählen Seite, sammeln Saisonpunkte; Chaos-Seite kauft Störungen, Dorf-Seite Hilfen | L |
-| MZ11 | Wetten auf die Nacht | !bet hält/fällt bzw. MVP-Tipp mit Visualizer-Punkten, Auszahlung bei Nacht-Bilanz | M |
 | MZ12 | Chat-Kooperation im Bosskampf | Gemeinsame Aufladeleiste: X Zuschauer tippen !hit → Blitzschlag/Schild; Boss-Konter bei zu wenig | M |
 | MZ13 | NPC-Kosmetik | !farbe, !hut, !titel, !spruch gegen Punkte; bleibt über Permadeath erhalten | M |
 
