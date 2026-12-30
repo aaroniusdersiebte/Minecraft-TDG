@@ -77,7 +77,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 | MP8 | Balancing als JSON | Wellen, Klassen, Kosten, Themen aus Konfigdateien + `/chaos reload`, kein Neubau für Zahlen | M |
 | MP9 | ⚠️ Architektur: GameContext + Command-Registry | ~40 Singletons und großes switch ablösen, damit Neustart/Tests sauber sind; NPCManager, VillageTerminalScreen, NetworkHandler aufteilen | L |
 | MP10 | Balancing-Simulator | Aus `balancing-log.jsonl` Auswertung + Testlauf ohne Spiel für Wellenstärke und Wirtschaft | M |
-| MP11 | Ein-Klick-Deploy und CI | Gradle-Task kopiert JAR nach Server+Client; GitHub Action für `./gradlew test` | S |
 | MP12 | Minecraft-Version anheben | 1.20.1 → aktuelle Version (Java 21, neue Paket-API); vor größeren Reworks entscheiden | L |
 | MP13 | Lokalisierung | Feste `Text.literal`-Texte (Deutsch/Englisch gemischt) in die vorhandenen lang-Dateien | M |
 

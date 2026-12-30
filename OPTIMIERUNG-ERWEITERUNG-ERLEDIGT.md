@@ -5,3 +5,4 @@ Erledigte Punkte zu OPTIMIERUNG-ERWEITERUNG-IDEEN.md. IDs bleiben stabil.
 ## Erledigt 12.2026
 
 - MP5 Git aufräumen (30.12.): .gradle/ und build/ aus dem Index genommen, Zone.Identifier- und .bak-Dateien gelöscht (+ .gitignore-Einträge), 6 veraltete .bat samt .bak entfernt (behalten: gradlew, test-all, test-speed, modspeichern, ghflow); PROJECT_MAP/CLAUDE.md auf test-all.bat angepasst.
+- MP11 Ein-Klick-Deploy und CI (30.12.): Gradle-Task `deploy` (build.gradle) kopiert das JAR nach Client+Server und räumt alte/sources-JARs weg, `modspeichern.bat` ruft ihn über WSL auf; GitHub Action `.github/workflows/test.yml` führt `./gradlew test` aus (CI erst grün, wenn die nie committeten Quelldateien im Repo sind).

@@ -11,6 +11,9 @@ This is **Chaos Stream Mod**, a Minecraft Fabric server mod for Minecraft 1.20.1
 - `./gradlew build` (Linux/Mac) or `gradlew.bat build` (Windows) - Build the mod JAR
 - `./gradlew clean build` - Clean build (removes intermediate artifacts)
 - JAR output location: `build/libs/chaos-stream-mod-1.0.0.jar`
+- `./gradlew deploy` (Windows: Doppelklick `modspeichern.bat`, baut in WSL) - JAR bauen und in die Mods-Ordner von
+  Client und Server kopieren; alte `chaos-stream-mod-*.jar` dort werden entfernt. Andere Ziele: `-PclientModsDir`/`-PserverModsDir`
+- CI: `.github/workflows/test.yml` führt `./gradlew test` bei Push/PR aus
 
 ## ⚠️ Build-Fehler Checkliste
 
@@ -81,6 +84,10 @@ This is **Chaos Stream Mod**, a Minecraft Fabric server mod for Minecraft 1.20.1
   Wer direkt nach dem Speichern per `File.exists()`/`Files.read*` prüft (Tests!), vorher `DataFiles.flush()`.
 - **Tick-Profiler (MP1)**: `/chaos perf` (Ø/max ms pro Bereich, letzte 60 s; `/chaos perf reset`). Neue Tick-Aufrufe
   in `ChaosMod` mit `TickProfiler.run("Name", () -> ...)` umschließen; NPC-KI wird in `CustomWorkerEntity.tickMovement` gemessen.
+- **Balancing-Simulator (MP10)**: `./gradlew balancingSim -PsimArgs="--dir <Server-Ordner>"` (Paket `sim/`, Optionen in
+  `BalancingSimulator.USAGE`) wertet `balancing-log.jsonl` aus und simuliert Wellen + Wirtschaft ohne Spiel. Zahlen aus
+  `chaos-balance.json`; der **Ablauf** ist nachgebaut → bei Änderungen an WaveManager, `SpawnUtils.applyTier*`,
+  `ResourceManager`/`ProductionChain` in `sim/` nachziehen.
 - **NPC-Persistenz (MP3)**: `npcs.json`-Format in `npc/NPCPersistence` (toJson/fromJson), nicht mehr in `NPCManager`.
 - **Command Queue**: All viewer commands are queued and executed safely on server thread
 - **Enhanced Spawn Effects**: Every spawn type has unique particles, sounds, and visual feedback
