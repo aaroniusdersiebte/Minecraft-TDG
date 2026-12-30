@@ -1,0 +1,178 @@
+package com.chaosstream.sim;
+
+import com.chaosstream.config.BalanceConfig;
+import com.chaosstream.util.DataFiles;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * MP10: Balancing-Simulator ohne Spiel. Start: {@code ./gradlew balancingSim -PsimArgs="--dir <Server-Ordner>"}.
+ * Liest nur; die Konfiguration wird in den Arbeitsordner kopiert, damit die echte Datei unangetastet bleibt.
+ */
+public final class BalancingSimulator {
+    static final String USAGE = """
+            Optionen (alle optional):
+              --dir <Ordner>       Server-Ordner (balancing-log.jsonl, chaos-balance.json, world/chaosstream/npcs.json)
+              --log <Datei>        anderes Log
+              --config <Datei>     andere chaos-balance.json (zum Ausprobieren neuer Zahlen)
+              --npcs <Datei>       npcs.json für die NPC-Aufstellung
+              --workers a=2,b=1    NPC-Aufstellung von Hand (stone_miner, iron_miner, …)
+              --towers archer=2    Türme (archer, cannon, healer, armor)
+              --chaos 0,100,300    Chaos-Stufen für den Wellen-Testlauf
+              --days 5  --speed 0  --expertise 0  --yield 0  --deaths 1  --duty 0.3  --core 100
+              --out <Datei>        Bericht zusätzlich als Markdown speichern""";
+
+    private static final List<String> OPTIONS = List.of("dir", "log", "config", "npcs", "workers", "towers",
+            "chaos", "days", "speed", "expertise", "yield", "deaths", "duty", "core", "out");
+
+    private BalancingSimulator() {}
+
+    public static void main(String[] args) throws IOException {
+        try {
+            System.out.println(run(parse(args)));
+        } catch (IllegalArgumentException e) {
+            System.err.println("Fehler: " + e.getMessage() + "\n\n" + USAGE);
+            System.exit(1);
+        }
+    }
+
+    static Map<String, String> parse(String[] args) {
+        Map<String, String> options = new LinkedHashMap<>();
+        for (int i = 0; i < args.length; i += 2) {
+            String name = args[i].startsWith("--") ? args[i].substring(2) : "";
+            if (!OPTIONS.contains(name) || i + 1 >= args.length) {
+                throw new IllegalArgumentException("Unbekannte oder unvollständige Option: " + args[i]);
+            }
+            options.put(name, args[i + 1]);
+        }
+        return options;
+    }
+
+    static String run(Map<String, String> options) throws IOException {
+        Path dir = Path.of(options.getOrDefault("dir", "."));
+        StringBuilder out = new StringBuilder("# Balancing-Simulator\n\n");
+        BalanceConfig config = loadConfig(path(options, "config", dir.resolve(BalanceConfig.FILE_NAME)),
+                options.containsKey("config"), out);
+
+        Path logFile = path(options, "log", dir.resolve("balancing-log.jsonl"));
+        LogAnalysis.Result log = null;
+        if (Files.exists(logFile)) {
+            log = LogAnalysis.analyze(Files.readAllLines(logFile, StandardCharsets.UTF_8),
+                    config.getInt("themes.warmup_max_tier"));
+            out.append(LogAnalysis.format(log)).append('\n');
+        } else if (options.containsKey("log")) {
+            throw new IllegalArgumentException("Log nicht gefunden: " + logFile);
+        } else {
+            out.append("_Kein ").append(logFile).append(" – Testlauf ohne Messwerte (keine Prognose)._\n\n");
+        }
+
+        out.append(WaveSimulator.format(config, chaosLevels(options.getOrDefault("chaos", "0,50,100,200,300,500")),
+                number(options, "core", 100), log));
+
+        Map<String, Integer> workers;
+        Path npcs = path(options, "npcs", dir.resolve("world/chaosstream/npcs.json"));
+        if (options.containsKey("workers")) {
+            workers = counts(options.get("workers"));
+        } else if (Files.exists(npcs)) {
+            workers = workersFromNpcs(npcs);
+        } else if (options.containsKey("npcs")) {
+            throw new IllegalArgumentException("npcs.json nicht gefunden: " + npcs);
+        } else {
+            workers = counts("stone_miner=2,iron_miner=2,gold_miner=1,farmer=2,mushroom_collector=1,wood_collector=2");
+        }
+        workers.keySet().forEach(name -> config.getInt("classes." + name + ".daily_output"));
+        Map<String, Integer> towers = counts(options.getOrDefault("towers", "archer=2,cannon=1,healer=1"));
+        towers.keySet().forEach(name -> config.getInt("towers." + name + ".cooldown_ticks"));
+
+        double duty;
+        try {
+            duty = Double.parseDouble(options.getOrDefault("duty", "0.3"));
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("--duty braucht eine Zahl zwischen 0 und 1");
+        }
+        EconomySimulator.Setup setup = new EconomySimulator.Setup(workers, number(options, "speed", 0),
+                number(options, "expertise", 0), number(options, "yield", 0), towers, duty,
+                number(options, "deaths", 1), Math.max(1, number(options, "days", 5)));
+        out.append(EconomySimulator.format(config, setup, EconomySimulator.simulate(config, setup)));
+
+        String report = out.toString();
+        if (options.containsKey("out")) {
+            Files.writeString(Path.of(options.get("out")), report, StandardCharsets.UTF_8);
+        }
+        return report;
+    }
+
+    /** Lädt eine Kopie, weil BalanceConfig fehlende Schlüssel in die Datei zurückschreibt. */
+    private static BalanceConfig loadConfig(Path source, boolean required, StringBuilder out) throws IOException {
+        if (!Files.exists(source)) {
+            if (required) throw new IllegalArgumentException("Konfiguration nicht gefunden: " + source);
+            out.append("_Keine ").append(source).append(" – Standardwerte._\n\n");
+            return BalanceConfig.get();
+        }
+        Path copy = DataFiles.exchange(BalanceConfig.FILE_NAME).toPath().toAbsolutePath();
+        if (!copy.equals(source.toAbsolutePath())) {
+            Files.copy(source, copy, StandardCopyOption.REPLACE_EXISTING);
+        } else {
+            throw new IllegalArgumentException("Nicht im Server-Ordner selbst starten, --dir nutzen");
+        }
+        BalanceConfig.LoadResult result = BalanceConfig.reload();
+        if (!result.ok()) throw new IllegalArgumentException(String.join("; ", result.warnings()));
+        DataFiles.flush();
+        out.append("Konfiguration: ").append(source).append('\n');
+        result.warnings().forEach(w -> out.append("- ⚠ ").append(w).append('\n'));
+        out.append('\n');
+        return BalanceConfig.get();
+    }
+
+    private static Map<String, Integer> workersFromNpcs(Path file) throws IOException {
+        Map<String, Integer> workers = new LinkedHashMap<>();
+        JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+        root.getAsJsonArray("npcs").forEach(npc -> workers.merge(
+                npc.getAsJsonObject().get("class").getAsString().toLowerCase(Locale.ROOT), 1, Integer::sum));
+        return workers;
+    }
+
+    static Map<String, Integer> counts(String text) {
+        Map<String, Integer> result = new LinkedHashMap<>();
+        for (String part : text.split(",")) {
+            if (part.isBlank()) continue;
+            String[] pair = part.trim().split("=");
+            try {
+                result.put(pair[0].toLowerCase(Locale.ROOT), pair.length > 1 ? Integer.parseInt(pair[1]) : 1);
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Keine Zahl: " + part);
+            }
+        }
+        return result;
+    }
+
+    private static int[] chaosLevels(String text) {
+        try {
+            return java.util.Arrays.stream(text.split(",")).mapToInt(s -> Integer.parseInt(s.trim())).toArray();
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("--chaos braucht ganze Zahlen: " + text);
+        }
+    }
+
+    private static int number(Map<String, String> options, String name, int fallback) {
+        try {
+            return options.containsKey(name) ? Integer.parseInt(options.get(name)) : fallback;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("--" + name + " braucht eine ganze Zahl");
+        }
+    }
+
+    private static Path path(Map<String, String> options, String name, Path fallback) {
+        return options.containsKey(name) ? Path.of(options.get(name)) : fallback;
+    }
+}
