@@ -46,6 +46,10 @@ final class NpcLifecycle {
             FollowerManager.getInstance().onFollowerDeath(worker.getUuid());
         }
 
+        // MZ14: letzter Spruch, sichtbar während der Todes-Animation
+        com.chaosstream.speech.SpeechManager.getInstance().event(manager.entities.get(entityUUID),
+            com.chaosstream.speech.SpeechManager.Line.DEATH);
+
         // Setze State auf PENDING_REVIVAL (wartet auf Wiederbelebung)
         worker.setState(WorkerNPC.WorkerState.PENDING_REVIVAL);
         worker.resetTransientBuffs();
@@ -232,7 +236,7 @@ final class NpcLifecycle {
     /**
      * Ändert die Klasse eines NPCs
      */
-    boolean changeNPCClass(String viewerName, String newClassStr) {
+    boolean changeNPCClass(String viewerName, String newClassStr, boolean exact) {
         WorkerNPC worker = manager.getWorkerByViewerName(viewerName);
         if (worker == null) {
             LOGGER.warn("NPC nicht gefunden: {}", viewerName);
@@ -244,9 +248,13 @@ final class NpcLifecycle {
             LOGGER.warn("Ungültige Klasse: {}", newClassStr);
             return false;
         }
-        // MG10: Gleiche Rolle erneut gewählt → Spezialisierung bleibt
-        NPCClass newClass = worker.getNpcClass().getRole() == requested.getRole()
-            ? worker.getNpcClass() : requested.baseClass();
+        if (exact && requested.isSpecialization() && worker.getLevel() < NPCClass.SPEC_LEVEL) {
+            LOGGER.warn("Spezialisierung {} erst ab Level {}", requested, NPCClass.SPEC_LEVEL);
+            return false;
+        }
+        // MG10: Per !class bleibt die Spezialisierung, wenn dieselbe Rolle erneut gewählt wird
+        NPCClass newClass = exact ? requested
+            : worker.getNpcClass().getRole() == requested.getRole() ? worker.getNpcClass() : requested.baseClass();
 
         CustomWorkerEntity entity = manager.entities.get(worker.getEntityUUID());
         if (entity == null || !entity.isAlive()) {

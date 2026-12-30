@@ -210,7 +210,10 @@ public class NPCManager {
             } else if (existingWorker.getState() == WorkerNPC.WorkerState.INACTIVE) {
                 // Reaktivieren mit neuer Klasse!
                 LOGGER.info("Worker {} ist INACTIVE - reaktiviere mit neuer Klasse {}...", viewerName, npcClass);
-                existingWorker.setNpcClass(npcClass);  // Klasse vor Reaktivierung aktualisieren
+                // MG10: Gleiche Rolle → Spezialisierung bleibt, nur ein Rollenwechsel ersetzt die Klasse
+                if (existingWorker.getNpcClass().getRole() != npcClass.getRole()) {
+                    existingWorker.setNpcClass(npcClass);
+                }
                 return reactivateWorker(world, pos, existingWorker);
             }
         }
@@ -682,7 +685,16 @@ public class NPCManager {
      * Ändert die Klasse eines NPCs
      */
     public boolean changeNPCClass(String viewerName, String newClassStr) {
-        return lifecycle.changeNPCClass(viewerName, newClassStr);
+        return lifecycle.changeNPCClass(viewerName, newClassStr, false);
+    }
+
+    /**
+     * Admin-GUI: setzt genau die angeforderte Klasse, auch Spezialisierung oder zurück zur Basisrolle.
+     *
+     * @return false auch, wenn für eine Spezialisierung das Level fehlt
+     */
+    public boolean setNPCClass(String viewerName, String newClassStr) {
+        return lifecycle.changeNPCClass(viewerName, newClassStr, true);
     }
 
     // ==================== CLEANUP ====================

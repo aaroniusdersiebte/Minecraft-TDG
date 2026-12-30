@@ -203,10 +203,10 @@ final class NpcActions {
                     }
 
                     // KEIN Cooldown für Admin-Aktionen via GUI
-                    boolean success = npcManager.changeNPCClass(worker.getViewerName(), packet.targetClass);
+                    boolean success = npcManager.setNPCClass(worker.getViewerName(), packet.targetClass);
                     if (success) {
                         player.sendMessage(net.minecraft.text.Text.literal(
-                                "§aKlasse gewechselt zu " + packet.targetClass), false);
+                                "§aKlasse gewechselt zu " + worker.getNpcClass().getDisplayName()), false);
                     } else {
                         player.sendMessage(net.minecraft.text.Text.literal(
                                 "§cKlassenwechsel fehlgeschlagen!"), false);
