@@ -14,6 +14,7 @@ import com.chaosstream.util.TickProfiler;
 import com.chaosstream.viewer.ViewerEventManager;
 import com.chaosstream.viewer.SurpriseEventManager;
 import com.chaosstream.viewer.TemporaryEntityManager;
+import com.chaosstream.viewer.StreamEventRewards;
 import com.chaosstream.viewer.BoostManager;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -67,6 +68,8 @@ public class ChaosMod implements ModInitializer {
         // Register server lifecycle events
         // MP9: je Serverlauf ein frischer GameContext (nach dem Balancing-Listener oben)
         ServerLifecycleEvents.SERVER_STARTING.register(starting -> startContext());
+        ServerEntityEvents.ENTITY_LOAD.register((entity, world) ->
+            StreamEventRewards.getInstance().onEntityLoad(entity, world)); // MZ7
 
         ServerLifecycleEvents.SERVER_STARTED.register(serverInstance -> {
             LOGGER.info("Server started - Starting file watcher...");
@@ -182,6 +185,7 @@ public class ChaosMod implements ModInitializer {
             TickProfiler.run("Viewer-Events", () -> {
                 SurpriseEventManager.getInstance().tick(tickServer);
                 TemporaryEntityManager.getInstance().tick(tickServer);
+                StreamEventRewards.getInstance().tick(tickServer); // MZ7
                 BoostManager.getInstance().tick(tickServer);
                 com.chaosstream.util.CameraMoment.tick(tickServer);
             });
@@ -284,6 +288,8 @@ public class ChaosMod implements ModInitializer {
 
         // Register NPC Death-Tracking + Player XP/Death-Reset
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
+            com.chaosstream.raid.RaidManager.getInstance().onDeath(entity, damageSource); // MZ9, vor dem NPC-Tod
+
             // NPC-Tod
             if (entity instanceof com.chaosstream.npc.entity.CustomWorkerEntity worker) {
                 WorkerNPC npc = getNPCManager().getWorkerByEntityUUID(worker.getUuid());
@@ -368,6 +374,7 @@ public class ChaosMod implements ModInitializer {
             com.chaosstream.cards.UpgradeCardManager.getInstance().save();
             com.chaosstream.quest.DailyQuestManager.getInstance().save();
             com.chaosstream.trap.TrapManager.getInstance().save();
+            com.chaosstream.raid.RaidManager.getInstance().save();
 
             // Economy-/NPC-Daten
             getNPCManager().saveNPCs();

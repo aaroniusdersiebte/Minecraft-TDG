@@ -109,6 +109,7 @@ public class WaveManager {
 
             if (isNight) {
                 processNightWaves(world, players, chaosManager, timeOfDay);
+                if (world.getTime() % 20 == 0 && isActiveWavePhase()) spawnRaiders(world, chaosManager); // MZ9
             } else {
                 // Reset during day
                 if (currentPhase != WavePhase.INACTIVE) {
@@ -662,6 +663,7 @@ public class WaveManager {
         currentPhase = WavePhase.INACTIVE;
         spawnLocations.clear();
         clearBossBars();
+        com.chaosstream.raid.RaidManager.getInstance().onNightOver(); // MZ9
 
         // Übrig gebliebene Wave-Mobs despawnen (verhindert Akkumulation über Sessions)
         ServerWorld overworld = server.getOverworld();
@@ -774,6 +776,15 @@ public class WaveManager {
     /**
      * Check if currently in an active wave phase (not cooldown or finished)
      */
+    /** MZ9: angemeldete Zuschauer steigen in die laufende Welle ein. */
+    private void spawnRaiders(ServerWorld world, ChaosManager chaosManager) {
+        int chaos = Math.max(0, chaosManager.getChaosLevel())
+            + com.chaosstream.season.SeasonManager.getInstance().chaosBonus();
+        int tier = calculateMobTier(Math.max(1, getCurrentWaveNumber()), chaos);
+        com.chaosstream.raid.RaidManager.getInstance()
+            .spawnPending(world, getActiveSpawnLocations(), tier, trackedWaveMobs);
+    }
+
     private boolean isActiveWavePhase() {
         return currentPhase == WavePhase.WAVE_1 ||
                currentPhase == WavePhase.WAVE_2 ||
@@ -1056,6 +1067,7 @@ public class WaveManager {
         spawnLocations.clear();
         clearBossBars();
         despawnTrackedWaveMobs(world);
+        com.chaosstream.raid.RaidManager.getInstance().onNightOver(); // MZ9
         BossFightManager.getInstance().forceEndFight(world);
 
         // Massive explosion effect at core

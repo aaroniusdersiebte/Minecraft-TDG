@@ -407,6 +407,14 @@
                 <div class="stat-label"><span class="stat-icon">🎯</span><span id="questTitle"></span></div>
                 <div class="stat-value" id="questValue"></div>
             </div>
+            <div class="stat-row" id="raidRow" style="display:none">
+                <div class="stat-label"><span class="stat-icon">⚔</span><span id="raidTitle"></span></div>
+                <div class="stat-value" id="raidValue"></div>
+            </div>
+            <div class="stat-row" id="trapRow" style="display:none">
+                <div class="stat-label"><span class="stat-icon">🪤</span><span>!falle</span></div>
+                <div class="stat-value" id="trapValue"></div>
+            </div>
             <div class="stat-row">
                 <div class="stat-label"><span class="stat-icon">👥</span><span>NPCs</span></div>
                 <div class="stat-value" id="npcValue">0</div>
@@ -516,6 +524,8 @@
             updateDay(d.night || {}, d.season || {});
             updateWave(d.wave || {});
             updateQuest(d.quest || {});
+            updateTraps(d.traps || {});
+            updateRaid(d.raid || {});
             const npcs = d.npcs || {};
             document.getElementById('npcValue').innerHTML =
                 (npcs.alive || 0) + (npcs.dead ? `<span class="sub-value">☠ ${npcs.dead}</span>` : '');
@@ -571,6 +581,19 @@
                 text += `<span class="sub-value">nächste in ${m}:${s}</span>`;
             }
             document.getElementById('waveValue').innerHTML = text;
+        }
+
+        function updateRaid(raid) {
+            const best = (raid.top || [])[0];
+            const open = (raid.waiting || 0) + (raid.active || 0);
+            document.getElementById('raidRow').style.display = open || (best && best.kills) ? '' : 'none';
+            document.getElementById('raidTitle').textContent = `!raid ${open || ''}`.trim();
+            document.getElementById('raidValue').textContent = best && best.kills ? `${best.name} ☠${best.kills}` : '';
+        }
+
+        function updateTraps(traps) {
+            document.getElementById('trapRow').style.display = traps.sector ? '' : 'none';
+            document.getElementById('trapValue').textContent = traps.sector ? `${traps.sector} (${traps.count})` : '';
         }
 
         function updateQuest(quest) {

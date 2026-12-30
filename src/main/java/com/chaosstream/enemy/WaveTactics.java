@@ -209,6 +209,11 @@ public final class WaveTactics {
         put(mob, role, tier, squadId);
     }
 
+    /** MZ9: Zuschauer-Raider jagen Verteidiger, ohne Sammelphase. */
+    public static void registerHunter(MobEntity mob, int tier) {
+        if (mob != null) put(mob, WaveRole.HUNTER, tier, 0);
+    }
+
     private static void put(MobEntity mob, WaveRole role, int tier, int squadId) {
         MobState st = new MobState(mob.getUuid(), role, tier, squadId);
         st.lastProgressTick = mob.getWorld().getTime();

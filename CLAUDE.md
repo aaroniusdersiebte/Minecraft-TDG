@@ -455,6 +455,18 @@ Keine echten Rüstungs-Items anlegen (Attribute würden das Balancing ändern).
   `/chaos traps [sector <richtung>|build|clear]` (`build` = sofort und kostenlos, zum Testen). `sim/` rechnet ohne.
 - Visualizer: `TrapVote.js` → `trap_vote {votes:{zuschauer:richtung}}`; `overlay-state.json → traps`.
 
+### Stream-Events (MZ7, `viewer/StreamEventRewards`)
+- `stream_event` mit `event_type` `sub` (Kiste + Ressourcen), `gift_sub` + `count` (Feuerwerk + Dorf-Buff), `raid` +
+  `viewers` (verbündete Wölfe, gedeckelt, befristet); andere Typen drehen wie bisher das Glücksrad. Nur mit
+  `/chaos autodrop on`; in der Pause gepuffert. Zahlen: `stream_events.*`.
+- Visualizer: `MinecraftModule.onEvent` sendet die typisierten Events, `boot/modules.js` lässt Sub-Queue-Items aus.
+
+### Zuschauer-Raider (MZ9, Paket `raid/`)
+- `!raid` → `raid_join {viewer_name}`: Raider (Zombie/Skelett mit Namensschild, Rolle HUNTER) steigen in die laufende
+  oder nächste Welle ein, einmal je Nacht, `raid.max_active`/`max_waiting` in `chaos-balance.json`.
+- Kills an NPCs/Spielern/Golems zählen in `<welt>/chaosstream/raiders.json` (saisonübergreifend);
+  `/chaos raid [join <name>|reset]`; `overlay-state.json → raid`. Wartende überleben keinen Neustart. `sim/` rechnet ohne.
+
 ### Treue-Belohnung
 `ViewerLoyalty` zählt Streams pro Zuschauer in `viewer-loyalty.json` (neuer Stream nach 6h Pause; überlebt
 Permadeath). Ab 3/5/10 Streams 1/2/3 Sterne im Namensschild. `days_survived` (npcs.json) zählt pro NPC bei
