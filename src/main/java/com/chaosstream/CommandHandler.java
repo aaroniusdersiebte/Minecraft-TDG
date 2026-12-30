@@ -50,6 +50,10 @@ public class CommandHandler {
                 .then(CommandManager.literal("off").executes(ctx -> setSeason(ctx, false)))
                 .then(CommandManager.literal("next").executes(CommandHandler::nextSeason))
                 .then(CommandManager.literal("hall").executes(CommandHandler::seasonHall)))
+            // MO8: Stream-Recap
+            .then(CommandManager.literal("recap")
+                .executes(ctx -> recap(ctx, false))
+                .then(CommandManager.literal("new").executes(ctx -> recap(ctx, true))))
             // MG12: Tagesauftrag
             .then(CommandManager.literal("quest")
                 .executes(ctx -> quest(ctx, "status"))
@@ -204,6 +208,20 @@ public class CommandHandler {
                     })
                     .executes(CommandHandler::testSpawn)))
         );
+    }
+
+    /** MO8: /chaos recap [new] */
+    private static int recap(CommandContext<ServerCommandSource> context, boolean startNew) {
+        var manager = com.chaosstream.recap.RecapManager.getInstance();
+        var export = startNew ? manager.startNew() : manager.export();
+        String message = export == null
+            ? "§7Stream-Recap: noch nichts zu berichten."
+            : "§6Stream-Recap wird geschrieben nach:\n§f" + export.html().getAbsolutePath()
+                + "\n§f" + export.discord().getAbsolutePath();
+        if (startNew) message += "\n§7Neuer Recap begonnen.";
+        String text = message;
+        context.getSource().sendFeedback(() -> Text.literal(text), false);
+        return 1;
     }
 
     /** MG8: /chaos season */

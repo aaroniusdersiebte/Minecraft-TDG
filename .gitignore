@@ -27,4 +27,6 @@ mods/
 # Bridge-Tokens (MP6)
 chaos-bridge.json
 chaos-commands-seen.json
+# Stream-Recap (MO8)
+recaps/
 *Zone.Identifier

@@ -40,6 +40,7 @@ final class NpcLifecycle {
         LOGGER.info("NPC gestorben: {} - wird zur Revival-Queue hinzugefügt", worker.getViewerName());
         com.chaosstream.NightLogSummary.countNpcDeath(); // MG1/MG3: Nacht-NPC-Tode
         com.chaosstream.quest.DailyQuestManager.getInstance().onNpcDeath(); // MG12
+        com.chaosstream.recap.RecapManager.getInstance().recordDeath(worker.getViewerName(), false); // MO8
 
         // Follower-Cleanup (muss VOR State-Änderung passieren)
         if (worker.isFollowing()) {
@@ -84,6 +85,7 @@ final class NpcLifecycle {
 
         LOGGER.info("NPC auf Expedition gestorben: {} - wird zur Revival-Queue hinzugefügt", worker.getViewerName());
         com.chaosstream.quest.DailyQuestManager.getInstance().onNpcDeath(); // MG12
+        com.chaosstream.recap.RecapManager.getInstance().recordDeath(worker.getViewerName(), true); // MO8
 
         worker.setOnExpedition(false);
         com.chaosstream.util.CameraMoment.death(null, worker.getViewerName());

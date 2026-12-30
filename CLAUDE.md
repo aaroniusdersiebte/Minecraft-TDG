@@ -496,6 +496,13 @@ Keine echten Rüstungs-Items anlegen (Attribute würden das Balancing ändern).
   Wellen aus, Neustart mit verlorener Nacht oder Game Over am Tag → `void` (Erstattung).
 - Visualizer: `NightBet.js` (Einsätze in `config/minecraft-bet-runtime.json`, `betMin`/`betMax`).
 
+### Stream-Recap (MO8, Paket `recap/`)
+- Sammelt Nächte (aus `NightSummary`, Game-Over = verlorene Nacht), Gefallene, Wiederbelebungen und Saisonergebnisse in
+  `<welt>/chaosstream/stream-recap.json`; neuer Stream nach 6 h Pause (wie Treue-Belohnung).
+- Export `recaps/recap-<Start>.html` (Knopf „Als PNG speichern“) + `.md` (Discord-Text ≤ 2000 Zeichen) bei
+  Tagesanbruch, Game-Over, Server-Stop und `/chaos recap` (`/chaos recap new` leert). Kein Netzwerk/Upload.
+- Namen sind Zuschauereingaben: nur über `RecapRenderer.escapeHtml`/`escapeMarkdown` ausgeben.
+
 ### Treue-Belohnung
 `ViewerLoyalty` zählt Streams pro Zuschauer in `viewer-loyalty.json` (neuer Stream nach 6h Pause; überlebt
 Permadeath). Ab 3/5/10 Streams 1/2/3 Sterne im Namensschild. `days_survived` (npcs.json) zählt pro NPC bei

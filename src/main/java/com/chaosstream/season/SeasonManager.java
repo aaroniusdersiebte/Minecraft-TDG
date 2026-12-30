@@ -196,6 +196,8 @@ public final class SeasonManager {
         state.finish(won, defenders, participants,
             BalanceConfig.get().getInt("season.max_difficulty"), System.currentTimeMillis());
         save();
+        com.chaosstream.recap.RecapManager.getInstance()
+            .addSeason(state.number, won, state.nightsCompleted, defenders); // MO8
 
         EventTicker.add("season", won ? "🏆" : "💀",
             "Saison " + state.number + (won ? " GEWONNEN!" : " verloren nach " + state.nightsCompleted + " Nächten"));

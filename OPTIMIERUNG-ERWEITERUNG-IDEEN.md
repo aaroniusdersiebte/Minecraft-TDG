@@ -51,7 +51,6 @@ Ziel dieser Runde: **Stream-Reife** – nichts darf live abstürzen, Daten verli
 | MO4 | Sound-Mischung prüfen | Viele parallele Sounds (Raid Horn, Wither, Portal-Ambient) können Stimme/Musik überdecken. → globale Lautstärke-Stufe in `chaos-settings.json`, Ambient-Portal-Sound abschaltbar | S |
 | MO6 | Clip-Marker | Boss, MVP, Game-Over mit Zeitstempel in `highlights.json` für den VOD-Schnitt | S |
 | MO7 | OBS-Szenensteuerung | Bei Boss/Game-Over/Kamera-Moment Szene oder Replay-Buffer über Visualizer/obs-websocket | M |
-| MO8 | Stream-Recap | Nach dem Stream Bild/Seite mit Nächten, MVPs, Toten für Discord | M |
 | MO9 | Zuschauer-Webkarte | Overlay-Seite mit Dorfkarte: Wo steht mein NPC, woher kommt die Welle | L |
 
 
