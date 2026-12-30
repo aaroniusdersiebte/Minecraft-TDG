@@ -211,6 +211,9 @@ public class ChaosCheckManager {
 
         // Exportiere Ergebnis für OBS
         exportResultJson();
+        com.chaosstream.overlay.EventTicker.add("chaos", "🎲", "Chaos-Check: " + finalChaos
+            + " Chaos (Tier " + currentCalculation.expectedTier + ", "
+            + currentCalculation.expectedWaves + " Wellen)");
 
         LOGGER.info("=== CHAOS CHECK ABGESCHLOSSEN ===");
         LOGGER.info("Finales Chaos: {} (Tier {}, {} Waves erwartet)",
