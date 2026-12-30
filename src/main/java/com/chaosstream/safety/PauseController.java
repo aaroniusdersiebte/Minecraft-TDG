@@ -40,7 +40,7 @@ public final class PauseController {
     private static final Set<String> SELF_REPORTING = Set.of(
         "spawn_worker", "change_class", "specialize", "levelup_choice", "viewer_revive", "viewer_surprise",
         "viewer_support", "viewer_push", "expedition_volunteer",
-        "raid_join"
+        "raid_join", "npc_say"
     );
 
     private record Buffered(String command, JsonObject data) {

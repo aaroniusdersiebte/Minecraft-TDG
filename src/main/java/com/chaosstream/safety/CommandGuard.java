@@ -34,6 +34,10 @@ public final class CommandGuard {
                 clampField(data, "amplifier", 0, 0, cfg.maxBuffAmplifier);
             }
             case "add_chaos" -> clampField(data, "amount", 10, -cfg.maxChaosPerCommand, cfg.maxChaosPerCommand);
+            case "stream_event" -> { // MZ7
+                clampField(data, "count", 1, 1, 100);
+                clampField(data, "viewers", 1, 1, 100_000);
+            }
             default -> {
                 // keine Zahlenfelder
             }
