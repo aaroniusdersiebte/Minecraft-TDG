@@ -20,7 +20,8 @@ class SpeechFilterTest {
 
     @Test
     void sperrtWoerterAuchVerschleiert() {
-        for (String text : new String[] {"fuck", "FuUuck you", "f.u.c.k", "f u c k", "H1tler", "kys", "bring dich um"}) {
+        for (String text : new String[] {"fuck", "FuUuck you", "f.u.c.k", "f u c k", "H1tler", "kys", "bring dich um",
+            "fu.ck", "f.uck", "fu ck", "fùck", "ｆｕｃｋ", "fu\u0441k"}) {
             assertEquals("blocked_word", check(text).reason(), text);
         }
     }
@@ -29,6 +30,8 @@ class SpeechFilterTest {
     void sperrtLinksUndLeeres() {
         assertEquals("link", check("guck https://x.y").reason());
         assertEquals("link", check("mein-shop . com").reason());
+        assertEquals("link", check("t.me/x").reason());
+        assertEquals("link", check("youtu.be/abc").reason());
         assertEquals("empty", check("§c§l   ").reason());
     }
 

@@ -97,7 +97,8 @@ public final class SpeechManager {
         }
         lastSay.put(key, now);
         entity.say(filtered.text(), SAY_TICKS);
-        return new SayResult(null, "Dein NPC sagt: " + filtered.text());
+        // Text nicht zurückgeben: sonst wiederholt der Bot im Chat alles, was durchrutscht
+        return new SayResult(null, "Dein NPC hat gesprochen.");
     }
 
     /** Standard-Sperrliste; wird in chaos-safety.json (say_blocked_words) angepasst. */
