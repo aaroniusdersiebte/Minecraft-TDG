@@ -10,22 +10,33 @@ import java.util.Map;
 /**
  * MG10: einzige Produktionskette: Material → Munition.
  * Gedeckelt, damit Material für Reparaturen und Upgrades übrig bleibt
- * ({@code recipes.ammo}: input, output, max_batches je Handwerker, stock_limit).
+ * ({@code recipes.ammo}: input, output, max_batches je Handwerker, bench_batches ohne Handwerker,
+ * material_reserve, stock_limit).
  */
 public class ProductionChain {
     private static final Logger LOGGER = LoggerFactory.getLogger("ProductionChain");
 
-    /** Schmiede stellen doppelt so viel her wie Handwerker; ohne beide läuft eine einfache Werkbank. */
+    /** Schmiede stellen doppelt so viel her wie Handwerker. */
     public static int ammoWorkPower(Map<NPCClass, Integer> workers) {
         int power = workers.getOrDefault(NPCClass.CRAFTER, 0) + 2 * workers.getOrDefault(NPCClass.SMITH, 0);
-        return Math.max(1, power);
+        return power;
+    }
+
+    /** Höchstzahl Portionen je Takt; ohne Handwerker/Schmied läuft nur eine schwache Werkbank. */
+    public static int ammoCapacity(BalanceConfig config, int workPower) {
+        return workPower > 0 ? config.getInt("recipes.ammo.max_batches") * workPower
+                : config.getInt("recipes.ammo.bench_batches");
     }
 
     /** Anzahl Rezept-Portionen, die bei diesem Vorrat hergestellt werden. */
     public static int ammoBatches(BalanceConfig config, int material, int ammo, int workPower) {
-        if (ammo >= config.getInt("recipes.ammo.stock_limit")) return 0;
-        int byMaterial = material / config.getInt("recipes.ammo.input");
-        return Math.min(byMaterial, config.getInt("recipes.ammo.max_batches") * workPower);
+        int free = config.getInt("recipes.ammo.stock_limit") - ammo;
+        if (free <= 0) return 0;
+        int spare = Math.max(0, material - config.getInt("recipes.ammo.material_reserve"));
+        // Aufgerundet: die letzte Portion darf das Lager genau füllen oder knapp überschreiten
+        int byStock = (int) Math.ceil(free / (double) config.getInt("recipes.ammo.output"));
+        int batches = Math.min(spare / config.getInt("recipes.ammo.input"), ammoCapacity(config, workPower));
+        return Math.min(batches, byStock);
     }
 
     public static void processAmmo(ResourceManager manager, Map<NPCClass, Integer> workers) {

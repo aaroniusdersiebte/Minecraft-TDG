@@ -96,7 +96,8 @@ public class TheoreticalFlowCalculator {
     }
 
     private static int maxAmmoBatches(Map<NPCClass, Integer> counts) {
-        return recipe("ammo", "max_batches") * ProductionChain.ammoWorkPower(counts);
+        return ProductionChain.ammoCapacity(com.chaosstream.config.BalanceConfig.get(),
+            ProductionChain.ammoWorkPower(counts));
     }
 
     private static int recipe(String name, String key) {

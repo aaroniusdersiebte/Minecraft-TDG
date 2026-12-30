@@ -59,6 +59,15 @@ class SimulatorTest {
     }
 
     @Test
+    void ammoKeepsMaterialReserveAndWorkbenchIsWeak() {
+        assertEquals(0, ProductionChain.ammoBatches(CONFIG, 50, 0, 2));
+        assertEquals(2, ProductionChain.ammoBatches(CONFIG, 60, 0, 2));
+        assertEquals(1, ProductionChain.ammoBatches(CONFIG, 500, 0, ProductionChain.ammoWorkPower(Map.of())));
+        assertEquals(3, ProductionChain.ammoBatches(CONFIG, 500, 0,
+                ProductionChain.ammoWorkPower(Map.of(NPCClass.CRAFTER, 1))));
+    }
+
+    @Test
     void waveCountsFollowChaos() {
         WaveSimulator.NightPlan calm = WaveSimulator.simulate(CONFIG, 0, WaveSimulator.Night.NORMAL);
         assertEquals(List.of(6, 9, 12), calm.waveMobs());
@@ -149,7 +158,7 @@ class SimulatorTest {
 
     @Test
     void ammoStopsAtStockLimit() {
-        EconomySimulator.Setup setup = new EconomySimulator.Setup(Map.of("miner", 2), 0, 0, 0,
+        EconomySimulator.Setup setup = new EconomySimulator.Setup(Map.of("miner", 2, "crafter", 1), 0, 0, 0,
                 Map.of(), 0, 0, 3);
         EconomySimulator.Result result = EconomySimulator.simulate(CONFIG, setup);
 
