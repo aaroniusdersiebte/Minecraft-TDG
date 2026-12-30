@@ -8,6 +8,7 @@ import com.chaosstream.npc.WorkerNPC;
 import com.chaosstream.npc.stats.XPManager;
 import com.chaosstream.speech.SpeechManager;
 import com.google.gson.JsonObject;
+import net.minecraft.server.MinecraftServer;
 
 /** Worker-NPCs: Spawn, Klasse, Level-Up, XP, Expedition. */
 final class NpcCommands {
@@ -141,12 +142,22 @@ final class NpcCommands {
             ChaosMod.LOGGER.warn("npc_say command missing viewer_name");
             return;
         }
-        SpeechManager.SayResult result = SpeechManager.getInstance().say(viewer, call.str("message", ""));
-        if (result.reason() == null) {
-            call.results().success(call.commandId(), "npc_say", viewer, result.message());
-        } else {
-            call.results().fail(call.commandId(), "npc_say", viewer, result.reason(), result.message());
+        MinecraftServer server = ChaosMod.getServer();
+        if (server == null) {
+            call.results().fail(call.commandId(), "npc_say", viewer, "server_unavailable",
+                "Der Server ist gerade nicht bereit.");
+            return;
         }
+        String text = call.str("message", "");
+        // SpeechManager ändert die Entity: nur auf dem Server-Thread
+        server.execute(() -> {
+            SpeechManager.SayResult result = SpeechManager.getInstance().say(viewer, text);
+            if (result.reason() == null) {
+                call.results().success(call.commandId(), "npc_say", viewer, result.message());
+            } else {
+                call.results().fail(call.commandId(), "npc_say", viewer, result.reason(), result.message());
+            }
+        });
     }
 
     private static void awardXp(CommandCall call) {
