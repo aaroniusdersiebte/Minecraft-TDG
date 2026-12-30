@@ -3,8 +3,10 @@ package com.chaosstream.overlay;
 import com.chaosstream.ChaosManager;
 import com.chaosstream.ChaosMod;
 import com.chaosstream.VillageManager;
+import com.chaosstream.bet.NightBets;
 import com.chaosstream.npc.NPCManager;
 import com.chaosstream.npc.WorkerNPC;
+import com.chaosstream.recap.RecapManager;
 import com.chaosstream.util.CameraMoment;
 import com.google.gson.JsonObject;
 import net.minecraft.server.MinecraftServer;
@@ -14,7 +16,9 @@ import net.minecraft.text.Text;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -71,11 +75,16 @@ public final class NightSummary {
         VillageManager vm = ChaosMod.getVillageManager();
         coreHpAtStart = vm != null && vm.hasVillageCore() ? vm.getCoreHP() : 0;
         recording = true;
+        RecapManager.getInstance().touch(); // MO8: Stream-Beginn
     }
 
-    /** Aufzeichnung verwerfen (z.B. Game-Over – dort gibt es eine eigene Show). */
-    public static void cancel() {
+    /** Nacht durch Game-Over beendet: keine Bilanz zeigen, aber als verloren in den Recap (MO8). */
+    public static void abort() {
+        if (!recording) return;
         recording = false;
+        VillageManager vm = ChaosMod.getVillageManager();
+        int night = vm != null ? vm.getDaysSurvived() + 1 : 0;
+        RecapManager.getInstance().addNight(collect(night), false);
     }
 
     /** Tagesanbruch: Zusammenfassung zeigen. */
@@ -83,52 +92,22 @@ public final class NightSummary {
         if (!recording) return;
         recording = false;
 
-        int kills = KILLS.get();
-        int deaths = NPC_DEATHS.get();
-        int revives = REVIVES.get();
-
-        // MVP = meiste Kills in dieser Nacht
-        WorkerNPC mvp = null;
-        int mvpKills = 0;
-        for (WorkerNPC worker : NPCManager.getInstance().getAllWorkers()) {
-            // Nicht in der Liste = erst in dieser Nacht gespawnt (alle Kills zählen)
-            int nightKills = worker.getKills() - killsAtStart.getOrDefault(worker.getUuid(), 0);
-            if (nightKills > mvpKills) {
-                mvpKills = nightKills;
-                mvp = worker;
-            }
-        }
-
-        ChaosManager chaos = ChaosMod.getChaosManager();
-        int chaosNow = chaos != null ? chaos.getChaosLevel() : 0;
-        int chaosDelta = chaosNow - chaosAtStart;
-
         VillageManager vm = ChaosMod.getVillageManager();
-        int night = vm != null ? vm.getDaysSurvived() : 0;
-        int coreHp = vm != null && vm.hasVillageCore() ? vm.getCoreHP() : 0;
-        int coreMax = vm != null && vm.hasVillageCore() ? vm.getMaxCoreHP() : 0;
-
-        long now = System.currentTimeMillis();
-        JsonObject json = new JsonObject();
-        json.addProperty("night", night);
-        json.addProperty("kills", kills);
-        json.addProperty("npc_deaths", deaths);
-        json.addProperty("revives", revives);
-        json.addProperty("mvp_name", mvp != null ? mvp.getViewerName() : null);
-        json.addProperty("mvp_class", mvp != null ? mvp.getNpcClass().getDisplayName() : null);
-        json.addProperty("mvp_kills", mvpKills);
-        json.addProperty("chaos_start", chaosAtStart);
-        json.addProperty("chaos_end", chaosNow);
-        json.addProperty("chaos_delta", chaosDelta);
-        json.addProperty("core_hp_start", coreHpAtStart);
-        json.addProperty("core_hp", coreHp);
-        json.addProperty("core_max", coreMax);
-        json.addProperty("created_at", now);
-        json.addProperty("shown_until", now + CARD_DURATION_MS);
+        NightBets.getInstance().resolve(NightBets.HELD, topKillers()); // MZ11
+        JsonObject json = collect(vm != null ? vm.getDaysSurvived() : 0);
         lastSummary = json;
+        RecapManager.getInstance().addNight(json, true); // MO8
+
+        int night = json.get("night").getAsInt();
+        int kills = json.get("kills").getAsInt();
+        int deaths = json.get("npc_deaths").getAsInt();
+        int revives = json.get("revives").getAsInt();
+        int chaosNow = json.get("chaos_end").getAsInt();
+        int chaosDelta = json.get("chaos_delta").getAsInt();
+        String mvpText = json.get("mvp_name").isJsonNull() ? "-"
+            : json.get("mvp_name").getAsString() + " (" + json.get("mvp_kills").getAsInt() + ")";
 
         String chaosText = (chaosDelta >= 0 ? "+" : "") + chaosDelta;
-        String mvpText = mvp != null ? mvp.getViewerName() + " (" + mvpKills + ")" : "-";
 
         // Titel beim Streamer (über die Kamera-Moment-Warteschlange)
         CameraMoment.custom("§6☀ Nacht " + night + " überstanden!",
@@ -150,6 +129,66 @@ public final class NightSummary {
         EventTicker.add("night", "☀", "Nacht " + night + " überstanden: " + kills + " Kills, MVP " + mvpText);
         LOGGER.info("Nacht-Bilanz {}: {} Kills, MVP {}, {} gefallen, {} wiederbelebt, Chaos {}",
             night, kills, mvpText, deaths, revives, chaosText);
+    }
+
+    /** MZ11: MVPs der laufenden Nacht, leer ohne Aufzeichnung. Vor {@link #abort()} aufrufen. */
+    public static List<String> currentMvps() {
+        return recording ? topKillers() : List.of();
+    }
+
+    /** Alle NPCs mit den meisten Kills dieser Nacht (mindestens 1). */
+    private static List<String> topKillers() {
+        List<String> names = new ArrayList<>();
+        int best = 1;
+        for (WorkerNPC worker : NPCManager.getInstance().getAllWorkers()) {
+            int nightKills = worker.getKills() - killsAtStart.getOrDefault(worker.getUuid(), 0);
+            if (nightKills < best) continue;
+            if (nightKills > best) names.clear();
+            best = nightKills;
+            names.add(worker.getViewerName());
+        }
+        return names;
+    }
+
+    /** Werte der laufenden Nacht als JSON (ohne Nebenwirkungen). */
+    private static JsonObject collect(int night) {
+        // MVP = meiste Kills in dieser Nacht
+        WorkerNPC mvp = null;
+        int mvpKills = 0;
+        for (WorkerNPC worker : NPCManager.getInstance().getAllWorkers()) {
+            // Nicht in der Liste = erst in dieser Nacht gespawnt (alle Kills zählen)
+            int nightKills = worker.getKills() - killsAtStart.getOrDefault(worker.getUuid(), 0);
+            if (nightKills > mvpKills) {
+                mvpKills = nightKills;
+                mvp = worker;
+            }
+        }
+
+        ChaosManager chaos = ChaosMod.getChaosManager();
+        int chaosNow = chaos != null ? chaos.getChaosLevel() : 0;
+
+        VillageManager vm = ChaosMod.getVillageManager();
+        int coreHp = vm != null && vm.hasVillageCore() ? vm.getCoreHP() : 0;
+        int coreMax = vm != null && vm.hasVillageCore() ? vm.getMaxCoreHP() : 0;
+
+        long now = System.currentTimeMillis();
+        JsonObject json = new JsonObject();
+        json.addProperty("night", night);
+        json.addProperty("kills", KILLS.get());
+        json.addProperty("npc_deaths", NPC_DEATHS.get());
+        json.addProperty("revives", REVIVES.get());
+        json.addProperty("mvp_name", mvp != null ? mvp.getViewerName() : null);
+        json.addProperty("mvp_class", mvp != null ? mvp.getNpcClass().getDisplayName() : null);
+        json.addProperty("mvp_kills", mvpKills);
+        json.addProperty("chaos_start", chaosAtStart);
+        json.addProperty("chaos_end", chaosNow);
+        json.addProperty("chaos_delta", chaosNow - chaosAtStart);
+        json.addProperty("core_hp_start", coreHpAtStart);
+        json.addProperty("core_hp", coreHp);
+        json.addProperty("core_max", coreMax);
+        json.addProperty("created_at", now);
+        json.addProperty("shown_until", now + CARD_DURATION_MS);
+        return json;
     }
 
     /** @return letzte Zusammenfassung oder null (für overlay-state.json) */

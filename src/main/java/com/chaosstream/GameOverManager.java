@@ -114,13 +114,16 @@ public class GameOverManager {
         this.showTick = 0;
 
         // MO2/MO3: Ticker-Eintrag, keine Nacht-Bilanz nach Game-Over (eigene Show)
-        com.chaosstream.overlay.NightSummary.cancel();
+        com.chaosstream.bet.NightBets.getInstance().resolve(com.chaosstream.bet.NightBets.FELL,
+            com.chaosstream.overlay.NightSummary.currentMvps()); // MZ11, vor abort()
+        com.chaosstream.overlay.NightSummary.abort(); // MO8: verlorene Nacht, vor onDefeat
         com.chaosstream.overlay.EventTicker.add("gameover", "💀", "GAME OVER - der Dorfkern ist gefallen");
 
         com.chaosstream.season.SeasonManager.getInstance().onDefeat(world.getServer()); // MG8
         com.chaosstream.cards.UpgradeCardManager.getInstance().reset(world.getServer()); // MG9
         com.chaosstream.quest.DailyQuestManager.getInstance().reset(); // MG12
         exportJson(true);
+        com.chaosstream.recap.RecapManager.getInstance().export(); // MO8
         LOGGER.info("Game-Over-Show gestartet (Tage: {}, Chaos: {}, Peak: {})",
             snapshot.daysSurvived, snapshot.chaosLevel, snapshot.peakChaos);
     }

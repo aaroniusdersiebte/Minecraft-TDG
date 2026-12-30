@@ -143,6 +143,9 @@ public class DayNightManager {
 
         // 11. MG11: neue Wahl der Fallen-Richtung
         com.chaosstream.trap.TrapManager.getInstance().onDawn();
+
+        // MO8: Recap nach jeder Nacht aktualisieren (nach Bilanz und Saison)
+        com.chaosstream.recap.RecapManager.getInstance().export();
     }
 
     /**
@@ -153,6 +156,7 @@ public class DayNightManager {
 
         // MO3: Startwerte für die Nacht-Bilanz
         com.chaosstream.overlay.NightSummary.startNight();
+        com.chaosstream.bet.NightBets.getInstance().lock(); // MZ11: Einsatzschluss
 
         // 1. Reset Revival-Queue (NEU) - NPCs die nicht wiederbelebt wurden sind permanent tot
         RevivalManager.getInstance().resetQueueOnNightfall();

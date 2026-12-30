@@ -101,6 +101,7 @@ public class ChaosMod implements ModInitializer {
             com.chaosstream.bridge.Bridge.stopAccepting();
             getFileWatcher().stop();
             saveAll("Server-Stop");
+            com.chaosstream.recap.RecapManager.getInstance().export(); // MO8
             DataFiles.flush(); // MP2: ausstehende Writes vor dem Despawn auf die Platte
             com.chaosstream.bridge.Bridge.stop();
 
@@ -225,6 +226,7 @@ public class ChaosMod implements ModInitializer {
             // Update scoreboard
             if (ticks % 20 == 0) {
                 TickProfiler.run("Upgrade-Karten", () -> com.chaosstream.cards.UpgradeCardManager.getInstance().tick(tickServer)); // MG9
+                TickProfiler.run("Wetten", () -> com.chaosstream.bet.NightBets.getInstance().tick(tickServer)); // MZ11
                 TickProfiler.run("Tagesauftrag", () -> com.chaosstream.quest.DailyQuestManager.getInstance().tick(tickServer)); // MG12
             }
 
@@ -375,6 +377,8 @@ public class ChaosMod implements ModInitializer {
             com.chaosstream.quest.DailyQuestManager.getInstance().save();
             com.chaosstream.trap.TrapManager.getInstance().save();
             com.chaosstream.raid.RaidManager.getInstance().save();
+            com.chaosstream.bet.NightBets.getInstance().save();
+            com.chaosstream.recap.RecapManager.getInstance().save();
 
             // Economy-/NPC-Daten
             getNPCManager().saveNPCs();
@@ -450,6 +454,7 @@ public class ChaosMod implements ModInitializer {
         getScoreboardManager();
         getWallBlueprintManager();
         getGravestoneManager();
+        com.chaosstream.bet.NightBets.getInstance(); // MZ11
 
         // Player-Level-System + Base-Upgrade-System
         PlayerStatsManager.getInstance().init();
